@@ -1,10 +1,20 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || '';
+const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() || '';
 
-if (!supabaseUrl || !supabaseAnonKey) {
-  console.warn('⚠️ Supabase credentials are missing. Cloud saves will be disabled.');
+export const isCloudSaveConfigured = Boolean(supabaseUrl && supabaseAnonKey);
+
+let cachedClient: SupabaseClient | null = null;
+
+/**
+ * Lazily return the Supabase client when NEXT_PUBLIC_SUPABASE_* env vars are configured.
+ * Returns null when cloud save is disabled so local play works without runtime errors.
+ */
+export function getSupabaseClient(): SupabaseClient | null {
+  if (!isCloudSaveConfigured) return null;
+  if (!cachedClient) {
+    cachedClient = createClient(supabaseUrl, supabaseAnonKey);
+  }
+  return cachedClient;
 }
-
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);

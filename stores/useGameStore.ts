@@ -3,100 +3,79 @@
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import { persist } from 'zustand/middleware';
-import { GameState, Resources, Unit, Building, ProductionChain } from '@/types/game';
+import {
+  ActionResult,
+  Building,
+  BuildingType,
+  GameState,
+  Resources,
+  ResourceType,
+  Unit,
+  UnitType,
+} from '@/types/game';
 import { useResearchStore } from '@/stores/useResearchStore';
 import { GAME_CONFIG } from '@/lib/game/constants';
+import { calculateOfflineProgress } from '@/lib/game/calculations';
 import {
-  calculateBuildingEfficiency,
-  calculateBuildingUpgradeCost,
-  calculateUnitEfficiencyBonus,
-  calculateMaintenanceMultiplier,
-  calculateTotalResourceRates,
-  getBuildingEffectiveStats,
-  getUnitEffectiveStats,
-} from '@/lib/game/calculations';
+  applySingleTickMut,
+  simulateOfflineTicks,
+  type OfflineSimulationResult,
+} from '@/lib/game/simulation';
+import {
+  assignPreferredWorkerMut,
+  assignUnitToBuildingMut,
+  buildFacilityMut,
+  butcherCorpseMut,
+  harvestCorpseMut,
+  raiseUnitMut,
+  unassignUnitMut,
+  unassignWorkerFromBuildingTypeMut,
+  upgradeBuildingMut,
+} from '@/lib/game/actions';
+import {
+  createInitialGameState,
+  GAME_SAVE_VERSION,
+  migrateGameState,
+  serializeGameState,
+} from '@/lib/game/migration';
 
-const INITIAL_RESOURCES: Resources = {
-  corpse: 10,
-  bone: 0,
-  flesh: 0,
-  soul_residue: 0,
-  necrotic_cement: 0,
-  biomatter_fuel: 0,
-  magic_battery: 0,
-  ritual_energy: 0,
-};
+const INITIAL_STATE: GameState = createInitialGameState();
 
-const INITIAL_STATE: GameState = {
-  colony_name: 'New Colony',
-  save_id: '',
-  user_id: '',
-  resources: INITIAL_RESOURCES,
-  resourceRates: {},
-  units: [],
-  buildings: [],
-  productionChains: [],
-  unitCostMultipliers: {
-    skeleton: 1,
-    zombie: 1,
-    ghoul: 1,
-    ghost: 1,
-    vampire: 1,
-  },
-  unitCreatedCounts: {
-    skeleton: 0,
-    zombie: 0,
-    ghoul: 0,
-    ghost: 0,
-    vampire: 0,
-  },
-  unitCurrentCounts: {
-    skeleton: 0,
-    zombie: 0,
-    ghoul: 0,
-    ghost: 0,
-    vampire: 0,
-  },
-  tick: 0,
-  lastSaved: Date.now(),
-  gamePhase: 'early',
-  totalCorpsesProcessed: 0,
-  stats: {
-    total_corpses_processed: 0,
-    total_undead_created: 0,
-    total_buildings_built: 0,
-    uptime_seconds: 0,
-  },
-};
-
-interface GameStore extends GameState {
+export interface GameStore extends GameState {
   // Resource management
-  addResource: (type: keyof Resources, amount: number) => void;
-  removeResource: (type: keyof Resources, amount: number) => boolean;
+  addResource: (type: ResourceType, amount: number) => void;
+  removeResource: (type: ResourceType, amount: number) => boolean;
   hasResources: (resources: Partial<Resources>) => boolean;
 
-  // Unit management
+  // Player domain actions (atomic)
+  harvestCorpse: () => ActionResult;
+  butcherCorpse: () => ActionResult;
+  raiseUnit: (type: UnitType) => ActionResult<Unit>;
+  buildFacility: (type: BuildingType) => ActionResult<Building>;
+  upgradeBuilding: (buildingId: string) => ActionResult<Building>;
+  assignUnitToBuilding: (unitId: string, buildingId: string) => ActionResult;
+  assignPreferredWorker: (buildingType: BuildingType, targetLevel?: number) => ActionResult;
+  unassignUnit: (unitId: string) => ActionResult;
+  unassignWorkerFromBuildingType: (buildingType: BuildingType, targetLevel?: number) => ActionResult;
+
+  // Low-level entity operations (used by tests & state restoration)
   addUnit: (unit: Unit) => void;
   removeUnit: (unitId: string) => void;
   updateUnit: (unitId: string, updates: Partial<Unit>) => void;
-  assignUnitToBuilding: (unitId: string, buildingId: string) => boolean;
-  unassignUnit: (unitId: string) => void;
-
-  // Building management
   addBuilding: (building: Building) => void;
   removeBuilding: (buildingId: string) => void;
   updateBuilding: (buildingId: string, updates: Partial<Building>) => void;
-  upgradeBuilding: (buildingId: string) => { success: boolean; message: string };
 
-  // Game loop
+  // Simulation & offline progress
   processTick: () => void;
-  processDecay: () => void;
+  applyOfflineProgress: (now?: number) => OfflineSimulationResult | null;
+  touchLastSaved: (now?: number) => void;
 
   // State management
   resetGame: () => void;
-  loadGame: (state: Partial<GameState>) => void;
+  loadGame: (state: unknown) => void;
 
-  // Supabase persistence
+  // Cloud save identifiers & serialization
   setSaveId: (saveId: string, userId: string) => void;
   getSaveData: () => GameState;
 }
@@ -106,54 +85,161 @@ export const useGameStore = create<GameStore>()(
     immer((set, get) => ({
       ...INITIAL_STATE,
 
-      // Resource management
       addResource: (type, amount) =>
         set((state) => {
           state.resources[type] += amount;
         }),
 
       removeResource: (type, amount) => {
-        const state = get();
-        if (state.resources[type] >= amount) {
-          set((s) => {
-            s.resources[type] -= amount;
-          });
-          return true;
-        }
-        return false;
+        let removed = false;
+        set((state) => {
+          if (state.resources[type] >= amount) {
+            state.resources[type] -= amount;
+            removed = true;
+          }
+        });
+        return removed;
       },
 
       hasResources: (resources) => {
         const state = get();
         return Object.entries(resources).every(
-          ([type, amount]) =>
-            state.resources[type as keyof Resources] >= (amount || 0)
+          ([type, amount]) => state.resources[type as ResourceType] >= (amount ?? 0),
         );
       },
 
-      // Unit management
+      harvestCorpse: () => {
+        let result: ActionResult = { success: true, message: '' };
+        set((state) => {
+          result = harvestCorpseMut(state);
+        });
+        return result;
+      },
+
+      butcherCorpse: () => {
+        let result: ActionResult = {
+          success: false,
+          reason: 'insufficient_resources',
+          message: 'Need 5 corpses!',
+        };
+        set((state) => {
+          result = butcherCorpseMut(state);
+        });
+        return result;
+      },
+
+      raiseUnit: (type) => {
+        const completedResearches = useResearchStore.getState().completedResearches;
+        let result: ActionResult<Unit> = {
+          success: false,
+          reason: 'unknown',
+          message: 'Unable to raise unit.',
+        };
+        set((state) => {
+          result = raiseUnitMut(state, type, completedResearches);
+        });
+        return result;
+      },
+
+      buildFacility: (type) => {
+        let result: ActionResult<Building> = {
+          success: false,
+          reason: 'insufficient_resources',
+          message: 'Unable to construct facility.',
+        };
+        set((state) => {
+          result = buildFacilityMut(state, type);
+        });
+        return result;
+      },
+
+      upgradeBuilding: (buildingId) => {
+        let result: ActionResult<Building> = {
+          success: false,
+          reason: 'not_found',
+          message: 'Building not found.',
+        };
+        set((state) => {
+          result = upgradeBuildingMut(state, buildingId);
+        });
+        return result;
+      },
+
+      assignUnitToBuilding: (unitId, buildingId) => {
+        const completedResearches = useResearchStore.getState().completedResearches;
+        let result: ActionResult = {
+          success: false,
+          reason: 'not_found',
+          message: 'Unit or building not found.',
+        };
+        set((state) => {
+          result = assignUnitToBuildingMut(state, unitId, buildingId, completedResearches);
+        });
+        return result;
+      },
+
+      assignPreferredWorker: (buildingType, targetLevel) => {
+        const completedResearches = useResearchStore.getState().completedResearches;
+        let result: ActionResult = {
+          success: false,
+          reason: 'no_idle_workers',
+          message: 'No idle workers available.',
+        };
+        set((state) => {
+          result = assignPreferredWorkerMut(
+            state,
+            buildingType,
+            completedResearches,
+            targetLevel,
+          );
+        });
+        return result;
+      },
+
+      unassignUnit: (unitId) => {
+        let result: ActionResult = {
+          success: false,
+          reason: 'not_assigned',
+          message: 'Unit is not assigned.',
+        };
+        set((state) => {
+          result = unassignUnitMut(state, unitId);
+        });
+        return result;
+      },
+
+      unassignWorkerFromBuildingType: (buildingType, targetLevel) => {
+        let result: ActionResult = {
+          success: false,
+          reason: 'no_assigned_workers',
+          message: 'No assigned workers to remove.',
+        };
+        set((state) => {
+          result = unassignWorkerFromBuildingTypeMut(state, buildingType, targetLevel);
+        });
+        return result;
+      },
+
       addUnit: (unit) =>
         set((state) => {
           state.units.push(unit);
-          state.stats.total_undead_created += 1;
-          // Increment current count for this unit type
+          state.stats.totalUndeadCreated += 1;
           state.unitCurrentCounts[unit.type] += 1;
           state.unitCreatedCounts[unit.type] += 1;
         }),
 
       removeUnit: (unitId) =>
         set((state) => {
-          const unit = state.units.find(u => u.id === unitId);
+          const unit = state.units.find((u) => u.id === unitId);
           if (unit) {
-            // Decrement current count when unit dies
-            state.unitCurrentCounts[unit.type] = Math.max(0, state.unitCurrentCounts[unit.type] - 1);
+            state.unitCurrentCounts[unit.type] = Math.max(
+              0,
+              state.unitCurrentCounts[unit.type] - 1,
+            );
           }
-          // Unassign if assigned to a building
-          state.buildings.forEach((b) => {
-            if (b.assigned_units) {
-              b.assigned_units = b.assigned_units.filter((id) => id !== unitId);
-            }
-          });
+          for (const building of state.buildings) {
+            building.assignedUnits = building.assignedUnits.filter((id) => id !== unitId);
+          }
           state.units = state.units.filter((u) => u.id !== unitId);
         }),
 
@@ -165,20 +251,19 @@ export const useGameStore = create<GameStore>()(
           }
         }),
 
-      // Building management
       addBuilding: (building) =>
         set((state) => {
-          state.buildings.push({ ...building, assigned_units: [] });
-          state.stats.total_buildings_built += 1;
+          state.buildings.push({ ...building, assignedUnits: [] });
+          state.stats.totalBuildingsBuilt += 1;
         }),
 
       removeBuilding: (buildingId) =>
         set((state) => {
-          state.units.forEach((u) => {
-            if (u.assigned_to === buildingId) {
-              u.assigned_to = undefined;
+          for (const unit of state.units) {
+            if (unit.assignedTo === buildingId) {
+              unit.assignedTo = undefined;
             }
-          });
+          }
           state.buildings = state.buildings.filter((b) => b.id !== buildingId);
         }),
 
@@ -190,242 +275,78 @@ export const useGameStore = create<GameStore>()(
           }
         }),
 
-      upgradeBuilding: (buildingId) => {
-        const state = get();
-        const building = state.buildings.find((item) => item.id === buildingId);
-
-        if (!building) {
-          return { success: false, message: 'Building not found.' };
-        }
-
-        if (building.level >= GAME_CONFIG.MAX_BUILDING_LEVEL) {
-          return { success: false, message: 'Building is already at maximum level.' };
-        }
-
-        const newLevel = building.level + 1;
-        const cost = calculateBuildingUpgradeCost(building.type, newLevel);
-        if (state.resources.bone < cost) {
-          return {
-            success: false,
-            message: `Need ${cost} bone to upgrade to level ${newLevel}.`,
-          };
-        }
-
-        set((nextState) => {
-          const target = nextState.buildings.find((item) => item.id === buildingId);
-          if (!target) return;
-
-          nextState.resources.bone -= cost;
-          target.level = newLevel;
-          target.efficiency = calculateBuildingEfficiency(newLevel);
-        });
-
-        return {
-          success: true,
-          message: `${building.type.replace(/_/g, ' ')} upgraded to level ${newLevel}.`,
-        };
-      },
-
-      assignUnitToBuilding: (unitId, buildingId) => {
-        const state = get();
-        const unit = state.units.find((u) => u.id === unitId);
-        const building = state.buildings.find((b) => b.id === buildingId);
-
-        if (!unit || !building) return false;
-
-        set((s) => {
-          const u = s.units.find((x) => x.id === unitId);
-          if (u) {
-            const prevBuildingId = u.assigned_to;
-            if (prevBuildingId) {
-              const prevB = s.buildings.find((x) => x.id === prevBuildingId);
-              if (prevB) {
-                prevB.assigned_units = (prevB.assigned_units ?? []).filter((id) => id !== unitId);
-              }
-            }
-            u.assigned_to = buildingId;
-          }
-          const b = s.buildings.find((x) => x.id === buildingId);
-          if (b && !(b.assigned_units ?? []).includes(unitId)) {
-            b.assigned_units = b.assigned_units ?? [];
-            b.assigned_units.push(unitId);
-          }
-        });
-        return true;
-      },
-
-      unassignUnit: (unitId) =>
-        set((state) => {
-          const unit = state.units.find((u) => u.id === unitId);
-          if (unit) {
-            const buildingId = unit.assigned_to;
-            if (buildingId) {
-              const building = state.buildings.find((b) => b.id === buildingId);
-              if (building) {
-                building.assigned_units = building.assigned_units.filter((id) => id !== unitId);
-              }
-            }
-            unit.assigned_to = undefined;
-          }
-        }),
-
-      // Game loop
       processTick: () => {
         const completedResearches = useResearchStore.getState().completedResearches;
-
         set((state) => {
-          state.tick += 1;
-
-          // Update uptime
-          state.stats.uptime_seconds += 1;
-
-          // Process building production (every tick)
-          state.buildings.forEach((building) => {
-            if (building.is_active) {
-              // Guard: assigned_units may be undefined on old persisted saves
-              const assignedUnits: string[] = building.assigned_units ?? [];
-
-              // Get actual unit objects
-              const units = assignedUnits
-                .map(id => state.units.find(u => u.id === id))
-                .filter((u): u is Unit => u !== undefined);
-              const buildingStats = getBuildingEffectiveStats(building.type, completedResearches);
-              const effectiveUnits = units.map((unit) => ({
-                ...unit,
-                ...getUnitEffectiveStats(unit.type, completedResearches),
-              }));
-
-              // Calculate efficiency bonus from assigned units
-              const unitEfficiencyBonus = calculateUnitEfficiencyBonus(effectiveUnits);
-              const totalEfficiency = building.efficiency + unitEfficiencyBonus;
-
-              // Calculate scaled maintenance cost (increases with more units)
-              const maintenanceMultiplier = calculateMaintenanceMultiplier(unitEfficiencyBonus);
-
-              // Check if we can afford all inputs first (transactional logic)
-              let canProduce = true;
-              Object.entries(buildingStats.maintenance_cost).forEach(([resource, cost]) => {
-                if (cost && cost > 0) {
-                  const scaledCost = cost * maintenanceMultiplier;
-                  const available = state.resources[resource as keyof typeof state.resources];
-                  if (available < scaledCost) {
-                    canProduce = false;
-                  }
-                }
-              });
-
-              // Deduct inputs and produce outputs only if we could afford all inputs
-              if (canProduce) {
-                Object.entries(buildingStats.maintenance_cost).forEach(([resource, cost]) => {
-                  if (cost && cost > 0) {
-                    const scaledCost = cost * maintenanceMultiplier;
-                    state.resources[resource as keyof typeof state.resources] -= scaledCost;
-                  }
-                });
-
-                Object.entries(buildingStats.production_rate).forEach(([resource, rate]) => {
-                  if (rate && rate > 0) {
-                    const production = rate * totalEfficiency;
-                    state.resources[resource as keyof typeof state.resources] += production;
-                  }
-                });
-              }
-            }
-          });
-
-          // Process unit decay and maintenance
-          state.units.forEach((unit) => {
-            const unitStats = getUnitEffectiveStats(unit.type, completedResearches);
-
-            // Decay freshness
-            unit.freshness = Math.max(0, unit.freshness - unitStats.decay_rate);
-
-            // Deduct maintenance cost — clamp to 0, never go negative
-            Object.entries(unitStats.maintenance_cost || {}).forEach(([resource, cost]) => {
-              const key = resource as keyof typeof state.resources;
-              state.resources[key] = Math.max(0, state.resources[key] - cost);
-            });
-
-            // Dead units (freshness = 0) drop resources, clear references, and decrement counts
-            if (unit.freshness <= 0) {
-              state.resources.bone += 2;
-              state.resources.flesh += 3;
-
-              // Decrement current count
-              state.unitCurrentCounts[unit.type] = Math.max(0, state.unitCurrentCounts[unit.type] - 1);
-
-              // Unassign from building
-              state.buildings.forEach((b) => {
-                if (b.assigned_units) {
-                  b.assigned_units = b.assigned_units.filter((id) => id !== unit.id);
-                }
-              });
-            }
-          });
-
-          // Remove dead units
-          state.units = state.units.filter((u) => u.freshness > 0);
-
-          // Natural corpse generation (1% chance per tick)
-          if (Math.random() < 0.01) {
-            state.resources.corpse += 1;
-          }
-
-          // Update game phase based on corpses processed
-          const processed = state.stats.total_corpses_processed;
-          if (processed >= 10000) state.gamePhase = 'endgame';
-          else if (processed >= 1000) state.gamePhase = 'late';
-          else if (processed >= 100) state.gamePhase = 'mid';
-          else state.gamePhase = 'early';
-
-          // Recalculate resource rates for the UI
-          state.resourceRates = calculateTotalResourceRates(
-            state.buildings,
-            state.units,
-            completedResearches,
-          );
-
-          // Auto-save timestamp every 60 ticks
-          if (state.tick % 60 === 0) {
-            state.lastSaved = Date.now();
-          }
+          applySingleTickMut(state, completedResearches);
         });
       },
 
-      processDecay: () => {
-        set((state) => {
-          // Process decay calculations
-          // This is called as part of processTick
+      applyOfflineProgress: (now = Date.now()) => {
+        const gameSnapshot = serializeGameState(get());
+        const offlineTicks = calculateOfflineProgress(
+          gameSnapshot.lastSaved,
+          GAME_CONFIG.OFFLINE_PROGRESS_CAP,
+          now,
+        );
+        if (offlineTicks <= 0) return null;
+
+        const researchState = useResearchStore.getState();
+        const researchSnapshot = {
+          completedResearches: [...researchState.completedResearches],
+          currentResearch: researchState.currentResearch
+            ? { ...researchState.currentResearch }
+            : null,
+        };
+
+        const result = simulateOfflineTicks(gameSnapshot, researchSnapshot, offlineTicks, {
+          now,
         });
+
+        set(() => result.gameState);
+        useResearchStore.getState().loadResearch(result.researchState);
+
+        return result;
       },
 
-      // State management
-      resetGame: () => set(INITIAL_STATE),
-
-      loadGame: (partialState) =>
+      touchLastSaved: (now = Date.now()) =>
         set((state) => {
-          Object.assign(state, partialState);
+          state.lastSaved = now;
         }),
 
-      // Supabase persistence
+      resetGame: () => {
+        set(() => createInitialGameState());
+        useResearchStore.getState().resetResearch();
+      },
+
+      loadGame: (rawState) => set(() => migrateGameState(rawState, 1)),
+
       setSaveId: (saveId, userId) =>
         set((state) => {
-          state.save_id = saveId;
-          state.user_id = userId;
+          state.saveId = saveId;
+          state.userId = userId;
         }),
 
-      getSaveData: () => get(),
+      getSaveData: () => serializeGameState(get()),
     })),
     {
       name: 'necroconomics-game-state',
-      version: 1,
-    }
-  )
+      version: GAME_SAVE_VERSION,
+      partialize: (state) => serializeGameState(state),
+      migrate: (persisted, version) => migrateGameState(persisted, version),
+    },
+  ),
 );
 
-// Selectors to prevent unnecessary re-renders
+// Granular selectors to keep component re-renders tightly scoped
 export const selectResources = (state: GameStore) => state.resources;
+export const selectResource = (type: ResourceType) => (state: GameStore) => state.resources[type];
+export const selectResourceRates = (state: GameStore) => state.resourceRates;
 export const selectUnits = (state: GameStore) => state.units;
 export const selectBuildings = (state: GameStore) => state.buildings;
 export const selectGamePhase = (state: GameStore) => state.gamePhase;
 export const selectStats = (state: GameStore) => state.stats;
+export const selectTick = (state: GameStore) => state.tick;
+export const selectSaveId = (state: GameStore) => state.saveId;
+export const selectLastSaved = (state: GameStore) => state.lastSaved;
+export const selectUnitCurrentCounts = (state: GameStore) => state.unitCurrentCounts;

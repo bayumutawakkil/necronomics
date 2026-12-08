@@ -1,335 +1,489 @@
 /**
- * Pure game calculation functions
- * No side effects, all pure functions
+ * Pure game calculation helpers.
+ * All functions are side-effect free and deterministic (with injectable RNG/time).
  */
 
-import { BuildingType, Resources, Unit, UnitType, Building } from '@/types/game';
-import { UNIT_STATS, BUILDING_STATS } from './constants';
+import {
+  BUILDING_METADATA,
+  BUILDING_STATS,
+  BUILDING_INPUT_SCALING_FACTOR,
+  BUILDING_UPGRADE_EFFICIENCY_BASE,
+  GAME_CONFIG,
+  NATURAL_CORPSE_SPAWN_CHANCE,
+  PHASE_THRESHOLDS,
+  UNIT_COST_SCALING,
+  UNIT_METADATA,
+  UNIT_STATS,
+} from './constants';
 import { RESEARCHES } from './researches';
+import {
+  BUILDING_TYPES,
+  RESOURCE_TYPES,
+  UNIT_TYPES,
+  type Building,
+  type BuildingType,
+  type GamePhase,
+  type ResourceRates,
+  type Resources,
+  type ResourceType,
+  type Rng,
+  type Unit,
+  type UnitType,
+} from '@/types/game';
+import type { ResearchId } from '@/types/research';
 
-type CompletedResearches = string[];
+export interface EffectiveUnitStats {
+  efficiency: number;
+  decayRate: number;
+  insanityRisk: number;
+  maintenanceCost: Partial<Resources>;
+  baseCost: Partial<Resources>;
+}
+
+export interface EffectiveBuildingStats {
+  cost: number;
+  productionRate: Partial<Resources>;
+  maintenanceCost: Partial<Resources>;
+  preferredUnit: UnitType;
+  unitBonusDesc: string;
+  maxUnits: number;
+}
+
+export function getMaxUnitsPerBuilding(completedResearches: readonly string[] = []): number {
+  return (
+    GAME_CONFIG.MAX_UNITS_PER_BUILDING +
+    completedResearches.reduce((total, researchId) => {
+      const research = RESEARCHES[researchId as ResearchId];
+      return total + (research?.effects.maxUnitsIncrease ?? 0);
+    }, 0)
+  );
+}
 
 export function getUnitEffectiveStats(
   unitType: UnitType,
-  completedResearches: CompletedResearches = [],
-) {
+  completedResearches: readonly string[] = [],
+): EffectiveUnitStats {
   const stats = UNIT_STATS[unitType];
-  const maintenanceCost: Partial<Resources> = { ...stats.maintenance_cost };
-  const baseCost: Partial<Resources> = { ...stats.base_cost };
-  const effectiveStats = {
-    ...stats,
-    maintenance_cost: maintenanceCost,
-    base_cost: baseCost,
-  };
+  const maintenanceCost: Partial<Resources> = { ...stats.maintenanceCost };
+  const baseCost: Partial<Resources> = { ...stats.baseCost };
+  let efficiency = stats.efficiency;
+  let decayRate = stats.decayRate;
 
-  completedResearches.forEach((researchId) => {
-    const effects = RESEARCHES[researchId]?.effects;
-    if (!effects) return;
+  for (const researchId of completedResearches) {
+    const effects = RESEARCHES[researchId as ResearchId]?.effects;
+    if (!effects) continue;
 
     const efficiencyBonus = effects.unitEfficiencyBonus?.[unitType];
     if (efficiencyBonus) {
-      effectiveStats.efficiency += efficiencyBonus;
+      efficiency += efficiencyBonus;
     }
 
     const decayReduction = effects.decayRateReduction?.[unitType];
     if (decayReduction) {
-      effectiveStats.decay_rate *= 1 - decayReduction;
+      decayRate *= 1 - decayReduction;
     }
 
     const costReduction = effects.unitCostReduction?.[unitType];
     if (costReduction) {
-      Object.entries(effectiveStats.base_cost).forEach(([resource, cost]) => {
+      for (const [resource, cost] of Object.entries(baseCost) as [ResourceType, number | undefined][]) {
         if (cost) {
-          effectiveStats.base_cost[resource as keyof Resources] = cost * (1 - costReduction);
+          baseCost[resource] = cost * (1 - costReduction);
         }
-      });
+      }
     }
-  });
+  }
 
-  return effectiveStats;
+  return {
+    efficiency,
+    decayRate,
+    insanityRisk: stats.insanityRisk,
+    maintenanceCost,
+    baseCost,
+  };
 }
 
 export function getBuildingEffectiveStats(
   buildingType: BuildingType,
-  completedResearches: CompletedResearches = [],
-) {
+  completedResearches: readonly string[] = [],
+): EffectiveBuildingStats {
   const stats = BUILDING_STATS[buildingType];
-  const productionRate: Partial<Resources> = { ...stats.production_rate };
-  const maintenanceCost: Partial<Resources> = { ...stats.maintenance_cost };
-  const effectiveStats = {
-    ...stats,
-    production_rate: productionRate,
-    maintenance_cost: maintenanceCost,
-  };
+  const productionRate: Partial<Resources> = { ...stats.productionRate };
+  const maintenanceCost: Partial<Resources> = { ...stats.maintenanceCost };
 
-  completedResearches.forEach((researchId) => {
-    const effects = RESEARCHES[researchId]?.effects;
-    if (!effects) return;
+  for (const researchId of completedResearches) {
+    const effects = RESEARCHES[researchId as ResearchId]?.effects;
+    if (!effects) continue;
 
     const productionMultiplier = effects.buildingProductionMultiplier?.[buildingType];
     if (productionMultiplier) {
-      Object.entries(effectiveStats.production_rate).forEach(([resource, rate]) => {
+      for (const [resource, rate] of Object.entries(productionRate) as [ResourceType, number | undefined][]) {
         if (rate) {
-          effectiveStats.production_rate[resource as keyof Resources] = rate * productionMultiplier;
+          productionRate[resource] = rate * productionMultiplier;
         }
-      });
+      }
     }
 
     if (effects.maintenanceReduction) {
-      Object.entries(effectiveStats.maintenance_cost).forEach(([resource, cost]) => {
+      for (const [resource, cost] of Object.entries(maintenanceCost) as [ResourceType, number | undefined][]) {
         if (cost) {
-          effectiveStats.maintenance_cost[resource as keyof Resources] =
-            cost * (1 - effects.maintenanceReduction!);
+          maintenanceCost[resource] = cost * (1 - effects.maintenanceReduction);
         }
-      });
+      }
     }
-  });
+  }
 
   return {
-    ...effectiveStats,
+    cost: stats.cost,
+    productionRate,
+    maintenanceCost,
+    preferredUnit: stats.preferredUnit,
+    unitBonusDesc: stats.unitBonusDesc,
     maxUnits: getMaxUnitsPerBuilding(completedResearches),
   };
 }
 
-export function getMaxUnitsPerBuilding(completedResearches: CompletedResearches = []): number {
-  return 5 + completedResearches.reduce(
-    (total, researchId) => total + (RESEARCHES[researchId]?.effects.maxUnitsIncrease ?? 0),
-    0,
-  );
+/**
+ * Index units by ID for O(1) lookups during rate calculations and simulation ticks.
+ */
+export function indexUnitsById(units: readonly Unit[]): Map<string, Unit> {
+  const map = new Map<string, Unit>();
+  for (const unit of units) {
+    map.set(unit.id, unit);
+  }
+  return map;
 }
 
 /**
- * Calculate total resource rates per second from all buildings and units
+ * Calculate total net resource rates per second across all active buildings and units.
  */
 export function calculateTotalResourceRates(
-  buildings: Building[],
-  units: Unit[],
-  completedResearches: CompletedResearches = [],
-): Partial<Resources> {
-  const rates: Partial<Resources> = {};
+  buildings: readonly Building[],
+  units: readonly Unit[],
+  completedResearches: readonly string[] = [],
+): ResourceRates {
+  const rates: ResourceRates = {};
+  const unitsById = indexUnitsById(units);
 
-  // Calculate building production and consumption
-  buildings.forEach((building) => {
-    if (!building.is_active) return;
+  const unitStatsCache = new Map<UnitType, EffectiveUnitStats>();
+  const getCachedUnitStats = (type: UnitType): EffectiveUnitStats => {
+    let cached = unitStatsCache.get(type);
+    if (!cached) {
+      cached = getUnitEffectiveStats(type, completedResearches);
+      unitStatsCache.set(type, cached);
+    }
+    return cached;
+  };
 
-    // Get assigned units for this building
-    const assignedUnits = (building.assigned_units || [])
-      .map(id => units.find(u => u.id === id))
-      .filter((u): u is Unit => u !== undefined);
+  const buildingStatsCache = new Map<BuildingType, EffectiveBuildingStats>();
+  const getCachedBuildingStats = (type: BuildingType): EffectiveBuildingStats => {
+    let cached = buildingStatsCache.get(type);
+    if (!cached) {
+      cached = getBuildingEffectiveStats(type, completedResearches);
+      buildingStatsCache.set(type, cached);
+    }
+    return cached;
+  };
 
-    // Calculate efficiency bonus from assigned units
-    const buildingStats = getBuildingEffectiveStats(building.type, completedResearches);
-    const effectiveUnits = assignedUnits.map((unit) => ({
-      ...unit,
-      ...getUnitEffectiveStats(unit.type, completedResearches),
-    }));
-    const unitEfficiencyBonus = calculateUnitEfficiencyBonus(effectiveUnits);
+  for (const building of buildings) {
+    if (!building.isActive) continue;
+
+    let unitEfficiencyBonus = 0;
+    for (const unitId of building.assignedUnits) {
+      const unit = unitsById.get(unitId);
+      if (unit) {
+        unitEfficiencyBonus += getCachedUnitStats(unit.type).efficiency;
+      }
+    }
+
+    const buildingStats = getCachedBuildingStats(building.type);
     const totalEfficiency = building.efficiency + unitEfficiencyBonus;
-    
-    // Calculate maintenance multiplier (input cost scales up)
     const maintenanceMultiplier = calculateMaintenanceMultiplier(unitEfficiencyBonus);
 
-    // Add production
-    Object.entries(buildingStats.production_rate).forEach(([resource, rate]) => {
+    for (const [resource, rate] of Object.entries(buildingStats.productionRate) as [
+      ResourceType,
+      number | undefined,
+    ][]) {
       if (rate && rate > 0) {
-        const production = rate * totalEfficiency;
-        rates[resource as keyof Resources] = (rates[resource as keyof Resources] || 0) + production;
+        rates[resource] = (rates[resource] ?? 0) + rate * totalEfficiency;
       }
-    });
+    }
 
-    // Subtract maintenance cost (consumed resources)
-    Object.entries(buildingStats.maintenance_cost).forEach(([resource, cost]) => {
+    for (const [resource, cost] of Object.entries(buildingStats.maintenanceCost) as [
+      ResourceType,
+      number | undefined,
+    ][]) {
       if (cost && cost > 0) {
-        const scaledCost = cost * maintenanceMultiplier;
-        rates[resource as keyof Resources] = (rates[resource as keyof Resources] || 0) - scaledCost;
+        rates[resource] = (rates[resource] ?? 0) - cost * maintenanceMultiplier;
       }
-    });
-  });
+    }
+  }
 
-  // Calculate unit maintenance costs
-  units.forEach((unit) => {
-    const unitStats = getUnitEffectiveStats(unit.type, completedResearches);
-    Object.entries(unitStats.maintenance_cost || {}).forEach(([resource, cost]) => {
+  for (const unit of units) {
+    const unitStats = getCachedUnitStats(unit.type);
+    for (const [resource, cost] of Object.entries(unitStats.maintenanceCost) as [
+      ResourceType,
+      number | undefined,
+    ][]) {
       if (cost && cost > 0) {
-        rates[resource as keyof Resources] = (rates[resource as keyof Resources] || 0) - cost;
+        rates[resource] = (rates[resource] ?? 0) - cost;
       }
-    });
-  });
+    }
+  }
 
   return rates;
 }
 
 /**
- * Calculate resource generation for a tick
+ * Calculate decay damage for a single unit over tickDuration ms.
  */
-export function calculateResourceGeneration(
-  units: Unit[],
-  _baseRates: Partial<Resources>
-): Partial<Resources> {
+export function calculateUnitDecay(unit: Unit, tickDuration: number = GAME_CONFIG.TICK_INTERVAL): number {
+  return (unit.decayRate * tickDuration) / 1000;
+}
+
+/**
+ * Calculate total raw maintenance cost per tick for a list of units.
+ */
+export function calculateMaintenanceCost(units: readonly Unit[]): Partial<Resources> {
   const result: Partial<Resources> = {};
-  void _baseRates;
-
-  // Calculate from units (simplified)
-  units.forEach((unit) => {
-    void UNIT_STATS[unit.type];
-    // Each unit generates some resources based on type and efficiency
-    // This is a placeholder - actual values depend on game balance
-  });
-
+  for (const unit of units) {
+    for (const [resource, cost] of Object.entries(unit.maintenanceCost) as [
+      ResourceType,
+      number | undefined,
+    ][]) {
+      if (cost) {
+        result[resource] = (result[resource] ?? 0) + cost;
+      }
+    }
+  }
   return result;
 }
 
 /**
- * Calculate decay damage for a unit per tick
+ * Evaluate whether a unit goes insane on a tick using an injectable RNG.
  */
-export function calculateUnitDecay(unit: Unit, tickDuration: number = 1000): number {
-  return (unit.decay_rate * tickDuration) / 1000;
-}
-
-/**
- * Calculate total maintenance cost per tick
- */
-export function calculateMaintenanceCost(
-  units: Unit[]
-): Partial<Resources> {
-  const result: Partial<Resources> = {};
-
-  units.forEach((unit) => {
-    Object.entries(unit.maintenance_cost || {}).forEach(([resource, cost]) => {
-      result[resource as keyof Resources] =
-        (result[resource as keyof Resources] || 0) + cost;
-    });
-  });
-
-  return result;
-}
-
-/**
- * Calculate if a unit should go insane
- */
-export function shouldUnitGoInsane(unit: Unit): boolean {
+export function shouldUnitGoInsane(unit: Unit, rng: Rng = Math.random): boolean {
   const stats = UNIT_STATS[unit.type];
   const freshnessFactor = 1 - unit.freshness / 100;
-  const actualRisk = stats.insanity_risk * (1 + freshnessFactor * 2);
-  return Math.random() < actualRisk / 1000; // Per tick chance
+  const actualRisk = stats.insanityRisk * (1 + freshnessFactor * 2);
+  return rng() < actualRisk / 1000;
 }
 
 /**
- * Calculate game phase based on progress
+ * Determine progression phase from total corpses processed.
  */
-export function calculateGamePhase(totalCorpsesProcessed: number): 'early' | 'mid' | 'late' | 'endgame' {
-  if (totalCorpsesProcessed < 100) return 'early';
-  if (totalCorpsesProcessed < 1000) return 'mid';
-  if (totalCorpsesProcessed < 10000) return 'late';
+export function calculateGamePhase(totalCorpsesProcessed: number): GamePhase {
+  if (totalCorpsesProcessed < PHASE_THRESHOLDS.mid) return 'early';
+  if (totalCorpsesProcessed < PHASE_THRESHOLDS.late) return 'mid';
+  if (totalCorpsesProcessed < PHASE_THRESHOLDS.endgame) return 'late';
   return 'endgame';
 }
 
 /**
- * Calculate offline progress ticks (capped)
+ * Calculate capped offline ticks from lastSavedTime and current timestamp.
  */
 export function calculateOfflineProgress(
   lastSavedTime: number,
-  maxOfflineTicks: number = 28800 // 8 hours
+  maxOfflineTicks: number = GAME_CONFIG.OFFLINE_PROGRESS_CAP,
+  now: number = Date.now(),
 ): number {
-  const now = Date.now();
   const deltaMs = now - lastSavedTime;
-  const deltaTicks = Math.floor(deltaMs / 1000);
+  const deltaTicks = Math.max(0, Math.floor(deltaMs / 1000));
   return Math.min(deltaTicks, maxOfflineTicks);
 }
 
 /**
- * Calculate efficiency multiplier for building level
+ * Calculate building efficiency multiplier for a given level: 1.2^(level - 1).
  */
 export function calculateBuildingEfficiency(level: number): number {
-  // Each level gives 1.2x efficiency
-  return Math.pow(1.2, level - 1);
+  return Math.pow(BUILDING_UPGRADE_EFFICIENCY_BASE, level - 1);
 }
 
-export function calculateBuildingUpgradeCost(
-  buildingType: BuildingType,
-  newLevel: number,
-): number {
+/**
+ * Calculate bone cost to upgrade a building to newLevel: ceil(baseCost * newLevel^1.5).
+ */
+export function calculateBuildingUpgradeCost(buildingType: BuildingType, newLevel: number): number {
   return Math.ceil(
     BUILDING_STATS[buildingType].cost *
-      Math.pow(newLevel, 1.5),
+      Math.pow(newLevel, GAME_CONFIG.BUILDING_UPGRADE_COST_POWER),
   );
 }
 
 /**
- * Calculate total efficiency bonus from assigned units
+ * Sum efficiency across a list of units.
  */
-export function calculateUnitEfficiencyBonus(units: Unit[]): number {
-  return units.reduce((sum, unit) => sum + unit.efficiency, 0);
+export function calculateUnitEfficiencyBonus(units: readonly Pick<Unit, 'efficiency'>[]): number {
+  let sum = 0;
+  for (const unit of units) {
+    sum += unit.efficiency;
+  }
+  return sum;
 }
 
 /**
- * Calculate maintenance cost multiplier based on assigned units
- * More units = more input consumption (50% increase per unit efficiency point)
+ * Calculate building input scaling multiplier: 1 + unitBonus * 0.5.
  */
 export function calculateMaintenanceMultiplier(unitEfficiencyBonus: number): number {
-  return 1 + (unitEfficiencyBonus * 0.5);
+  return 1 + unitEfficiencyBonus * BUILDING_INPUT_SCALING_FACTOR;
 }
 
-/**
- * Calculate building production rates with unit bonuses
- */
 export function calculateBuildingProduction(
   baseRate: number,
   buildingEfficiency: number,
-  assignedUnits: Unit[]
+  assignedUnits: readonly Pick<Unit, 'efficiency'>[],
 ): number {
   const unitBonus = calculateUnitEfficiencyBonus(assignedUnits);
-  const totalEfficiency = buildingEfficiency + unitBonus;
-  return baseRate * totalEfficiency;
+  return baseRate * (buildingEfficiency + unitBonus);
 }
 
-/**
- * Calculate building maintenance cost with unit scaling
- */
 export function calculateBuildingMaintenance(
   baseCost: number,
-  assignedUnits: Unit[]
+  assignedUnits: readonly Pick<Unit, 'efficiency'>[],
 ): number {
   const unitBonus = calculateUnitEfficiencyBonus(assignedUnits);
-  const multiplier = calculateMaintenanceMultiplier(unitBonus);
-  return baseCost * multiplier;
+  return baseCost * calculateMaintenanceMultiplier(unitBonus);
 }
 
 /**
- * Calculate unit creation cost based on how many are currently alive
- * Cost increases by 10% for each unit of that type currently alive
- * When a unit dies, the cost decreases back
+ * Calculate scaled unit creation cost: ceil(effectiveBaseCost * costScaling^currentCount).
  */
 export function calculateUnitCost(
   baseCost: Partial<Resources>,
   currentCount: number,
-  costScaling: number = 1.1,
-  completedResearches: CompletedResearches = [],
+  costScaling: number = UNIT_COST_SCALING,
+  completedResearches: readonly string[] = [],
   unitType?: UnitType,
 ): Partial<Resources> {
   const multiplier = Math.pow(costScaling, currentCount);
+  const sourceCost = unitType
+    ? getUnitEffectiveStats(unitType, completedResearches).baseCost
+    : baseCost;
   const scaledCost: Partial<Resources> = {};
-  
-  Object.entries(baseCost).forEach(([resource, amount]) => {
-    if (amount) {
-      scaledCost[resource as keyof Resources] = Math.ceil(amount * multiplier);
-    }
-  });
 
-  if (unitType) {
-    const effectiveCost = getUnitEffectiveStats(unitType, completedResearches).base_cost;
-    Object.entries(effectiveCost).forEach(([resource, amount]) => {
-      if (amount) {
-        scaledCost[resource as keyof Resources] = Math.ceil(amount * multiplier);
-      }
-    });
+  for (const [resource, amount] of Object.entries(sourceCost) as [
+    ResourceType,
+    number | undefined,
+  ][]) {
+    if (amount) {
+      scaledCost[resource] = Math.ceil(amount * multiplier);
+    }
   }
-  
+
   return scaledCost;
 }
 
+export interface GroupedBuildingRates {
+  output: Partial<Resources>;
+  input: Partial<Resources>;
+  nextLevelOutput: Partial<Resources>;
+  unitEfficiencyBonus: number;
+  baseBuildingEfficiencySum: number;
+  isInputStarved: (resources: Resources) => boolean;
+}
+
+/**
+ * Compute exact aggregate production, upkeep, and starvation state for a group of buildings
+ * (typically same type and level) using their real assigned units.
+ */
+export function calculateGroupedBuildingRates(
+  groupBuildings: readonly Building[],
+  unitsById: ReadonlyMap<string, Unit>,
+  completedResearches: readonly string[] = [],
+): GroupedBuildingRates {
+  const output: Partial<Resources> = {};
+  const input: Partial<Resources> = {};
+  const nextLevelOutput: Partial<Resources> = {};
+
+  if (groupBuildings.length === 0) {
+    return {
+      output,
+      input,
+      nextLevelOutput,
+      unitEfficiencyBonus: 0,
+      baseBuildingEfficiencySum: 0,
+      isInputStarved: () => false,
+    };
+  }
+
+  const buildingType = groupBuildings[0].type;
+  const buildingStats = getBuildingEffectiveStats(buildingType, completedResearches);
+  const unitEffCache = new Map<UnitType, number>();
+  const getUnitEff = (type: UnitType): number => {
+    let cached = unitEffCache.get(type);
+    if (cached === undefined) {
+      cached = getUnitEffectiveStats(type, completedResearches).efficiency;
+      unitEffCache.set(type, cached);
+    }
+    return cached;
+  };
+
+  let unitEfficiencyBonus = 0;
+  let baseBuildingEfficiencySum = 0;
+  const perActiveBuildingCosts: Partial<Resources>[] = [];
+
+  for (const building of groupBuildings) {
+    let buildingUnitBonus = 0;
+    for (const unitId of building.assignedUnits) {
+      const unit = unitsById.get(unitId);
+      if (unit) {
+        buildingUnitBonus += getUnitEff(unit.type);
+      }
+    }
+
+    unitEfficiencyBonus += buildingUnitBonus;
+    baseBuildingEfficiencySum += building.efficiency;
+
+    const totalEfficiency = building.efficiency + buildingUnitBonus;
+    const maintenanceMultiplier = calculateMaintenanceMultiplier(buildingUnitBonus);
+    const nextEff =
+      building.level < GAME_CONFIG.MAX_BUILDING_LEVEL
+        ? calculateBuildingEfficiency(building.level + 1)
+        : building.efficiency;
+    const nextTotalEfficiency = nextEff + buildingUnitBonus;
+
+    for (const [res, rate] of Object.entries(buildingStats.productionRate) as [
+      ResourceType,
+      number | undefined,
+    ][]) {
+      if (rate && rate > 0) {
+        output[res] = (output[res] ?? 0) + rate * totalEfficiency;
+        nextLevelOutput[res] = (nextLevelOutput[res] ?? 0) + rate * nextTotalEfficiency;
+      }
+    }
+
+    const singleBuildingCost: Partial<Resources> = {};
+    for (const [res, cost] of Object.entries(buildingStats.maintenanceCost) as [
+      ResourceType,
+      number | undefined,
+    ][]) {
+      if (cost && cost > 0) {
+        const scaledCost = cost * maintenanceMultiplier;
+        input[res] = (input[res] ?? 0) + scaledCost;
+        singleBuildingCost[res] = scaledCost;
+      }
+    }
+
+    if (building.isActive) {
+      perActiveBuildingCosts.push(singleBuildingCost);
+    }
+  }
+
+  return {
+    output,
+    input,
+    nextLevelOutput,
+    unitEfficiencyBonus,
+    baseBuildingEfficiencySum,
+    isInputStarved: (resources: Resources) =>
+      perActiveBuildingCosts.some((costMap) =>
+        (Object.entries(costMap) as [ResourceType, number | undefined][]).some(
+          ([res, amt]) => amt !== undefined && resources[res] < amt,
+        ),
+      ),
+  };
+}
+
 export interface ResourceFlowItem {
-  resource: keyof Resources;
+  resource: ResourceType;
   totalGained: number;
   totalSpent: number;
   gains: { source: string; rate: number }[];
@@ -337,130 +491,116 @@ export interface ResourceFlowItem {
 }
 
 /**
- * Calculates inflow and outflow rates for all game resources
+ * Calculate detailed inflow and outflow breakdown across all active buildings and units.
+ * Matches runtime processTick calculations (including research modifiers and per-building efficiency).
  */
 export function calculateResourceFlowBreakdown(
-  buildings: Building[],
-  units: Unit[]
-): Record<keyof Resources, ResourceFlowItem> {
-  const result = {} as Record<keyof Resources, ResourceFlowItem>;
-  const resourcesList: (keyof Resources)[] = [
-    'corpse', 'bone', 'flesh', 'soul_residue', 'necrotic_cement', 
-    'biomatter_fuel', 'magic_battery', 'ritual_energy'
-  ];
-  
-  resourcesList.forEach(res => {
+  buildings: readonly Building[],
+  units: readonly Unit[],
+  completedResearches: readonly string[] = [],
+): Record<ResourceType, ResourceFlowItem> {
+  const result = {} as Record<ResourceType, ResourceFlowItem>;
+  for (const res of RESOURCE_TYPES) {
     result[res] = {
       resource: res,
       totalGained: 0,
       totalSpent: 0,
       gains: [],
-      losses: []
+      losses: [],
     };
-  });
+  }
 
-  const buildingTypeNames: Record<string, string> = {
-    morgue: 'Morgue',
-    bone_mill: 'Bone Mill',
-    necro_factory: 'Necro Factory',
-    ritual_chamber: 'Ritual Chamber',
-    decay_pit: 'Decay Pit',
-    graveyard: 'Graveyard'
-  };
-
-  // Group active buildings by type
-  const activeBuildings = buildings.filter(b => b.is_active);
-  const buildingsByType: Record<string, Building[]> = {};
-  activeBuildings.forEach(b => {
-    if (!buildingsByType[b.type]) {
-      buildingsByType[b.type] = [];
+  const unitsById = indexUnitsById(units);
+  const unitEffCache = new Map<UnitType, EffectiveUnitStats>();
+  const getCachedUnitStats = (type: UnitType) => {
+    let cached = unitEffCache.get(type);
+    if (!cached) {
+      cached = getUnitEffectiveStats(type, completedResearches);
+      unitEffCache.set(type, cached);
     }
-    buildingsByType[b.type].push(b);
-  });
+    return cached;
+  };
 
-  Object.entries(buildingsByType).forEach(([bType, bList]) => {
-    const count = bList.length;
-    const firstB = bList[0];
-    const bName = buildingTypeNames[bType] || bType;
+  for (const bType of BUILDING_TYPES) {
+    const activeOfType = buildings.filter((b) => b.isActive && b.type === bType);
+    if (activeOfType.length === 0) continue;
 
-    // Calculate aggregated workers assigned to buildings of this type
-    const allAssignedUnitIds = bList.flatMap(b => b.assigned_units || []);
-    const assignedUnits = allAssignedUnitIds
-      .map(id => units.find(u => u.id === id))
-      .filter((u): u is Unit => u !== undefined);
+    const buildingStats = getBuildingEffectiveStats(bType, completedResearches);
+    const bName = BUILDING_METADATA[bType].shortLabel;
+    const count = activeOfType.length;
 
-    const unitEfficiencyBonus = assignedUnits.reduce((sum, u) => sum + u.efficiency, 0);
-    const totalEfficiency = (firstB.efficiency * count) + unitEfficiencyBonus;
-    const maintenanceMultiplier = 1 + (unitEfficiencyBonus * 0.5);
+    const typeGains: Partial<Resources> = {};
+    const typeLosses: Partial<Resources> = {};
 
-    // Production (gains)
-    Object.entries(firstB.production_rate).forEach(([res, rate]) => {
-      if (rate && rate > 0) {
-        const key = res as keyof Resources;
-        const amount = rate * totalEfficiency;
-        result[key].totalGained += amount;
-        result[key].gains.push({
-          source: `${bName} (${count}x)`,
-          rate: amount
-        });
+    for (const building of activeOfType) {
+      let unitBonus = 0;
+      for (const unitId of building.assignedUnits) {
+        const unit = unitsById.get(unitId);
+        if (unit) {
+          unitBonus += getCachedUnitStats(unit.type).efficiency;
+        }
       }
-    });
 
-    // Consumption (losses)
-    Object.entries(firstB.maintenance_cost).forEach(([res, cost]) => {
+      const totalEfficiency = building.efficiency + unitBonus;
+      const maintenanceMultiplier = calculateMaintenanceMultiplier(unitBonus);
+
+      for (const [res, rate] of Object.entries(buildingStats.productionRate) as [
+        ResourceType,
+        number | undefined,
+      ][]) {
+        if (rate && rate > 0) {
+          typeGains[res] = (typeGains[res] ?? 0) + rate * totalEfficiency;
+        }
+      }
+
+      for (const [res, cost] of Object.entries(buildingStats.maintenanceCost) as [
+        ResourceType,
+        number | undefined,
+      ][]) {
+        if (cost && cost > 0) {
+          typeLosses[res] = (typeLosses[res] ?? 0) + cost * maintenanceMultiplier;
+        }
+      }
+    }
+
+    for (const [res, amount] of Object.entries(typeGains) as [ResourceType, number | undefined][]) {
+      if (amount && amount > 0) {
+        result[res].totalGained += amount;
+        result[res].gains.push({ source: `${bName} (${count}x)`, rate: amount });
+      }
+    }
+
+    for (const [res, amount] of Object.entries(typeLosses) as [ResourceType, number | undefined][]) {
+      if (amount && amount > 0) {
+        result[res].totalSpent += amount;
+        result[res].losses.push({ sink: `${bName} Input (${count}x)`, rate: amount });
+      }
+    }
+  }
+
+  for (const uType of UNIT_TYPES) {
+    const count = units.reduce((acc, u) => (u.type === uType ? acc + 1 : acc), 0);
+    if (count === 0) continue;
+
+    const unitStats = getCachedUnitStats(uType);
+    const label = UNIT_METADATA[uType].pluralLabel;
+
+    for (const [res, cost] of Object.entries(unitStats.maintenanceCost) as [
+      ResourceType,
+      number | undefined,
+    ][]) {
       if (cost && cost > 0) {
-        const key = res as keyof Resources;
-        const amount = cost * maintenanceMultiplier;
-        result[key].totalSpent += amount;
-        result[key].losses.push({
-          sink: `${bName} Input (${count}x)`,
-          rate: amount
-        });
+        const amount = cost * count;
+        result[res].totalSpent += amount;
+        result[res].losses.push({ sink: `${label} Maintenance (${count}x)`, rate: amount });
       }
-    });
-  });
+    }
+  }
 
-  // Units maintenance
-  const unitsByType: Record<string, number> = {};
-  units.forEach(u => {
-    unitsByType[u.type] = (unitsByType[u.type] || 0) + 1;
-  });
-
-  const unitTypeLabels: Record<string, string> = {
-    skeleton: 'Skeletons',
-    zombie: 'Zombies',
-    ghoul: 'Ghouls',
-    ghost: 'Ghosts',
-    vampire: 'Vampires'
-  };
-
-  const defaultUnitMaintenance: Record<string, Record<string, number>> = {
-    skeleton: { bone: 0.08 },
-    zombie: { bone: 0.08 },
-    ghoul: { bone: 0.10 },
-    ghost: { bone: 0.12 },
-    vampire: { bone: 0.15 }
-  };
-
-  Object.entries(unitsByType).forEach(([uType, count]) => {
-    const label = unitTypeLabels[uType] || uType;
-    const maint = defaultUnitMaintenance[uType] || {};
-    Object.entries(maint).forEach(([res, cost]) => {
-      const key = res as keyof Resources;
-      const amount = cost * count;
-      result[key].totalSpent += amount;
-      result[key].losses.push({
-        sink: `${label} Maintenance (${count}x)`,
-        rate: amount
-      });
-    });
-  });
-
-  // Natural corpse generation: average of 1% chance per tick = 0.01 corpses/sec
-  result['corpse'].totalGained += 0.01;
-  result['corpse'].gains.push({
+  result.corpse.totalGained += NATURAL_CORPSE_SPAWN_CHANCE;
+  result.corpse.gains.push({
     source: 'Natural Spawning',
-    rate: 0.01
+    rate: NATURAL_CORPSE_SPAWN_CHANCE,
   });
 
   return result;

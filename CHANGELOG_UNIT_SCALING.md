@@ -1,3 +1,5 @@
+> **Catatan Historis:** Changelog ini mencatat implementasi awal scaling pada 2026-05-08 (saat Bone Mill masih memakai nilai lama `5.0 bone/s`). Untuk nilai runtime terkini, lihat [`docs/UNIT_BUILDING_SYSTEM.md`](./docs/UNIT_BUILDING_SYSTEM.md) dan [`REFACTOR_REPORT.md`](./REFACTOR_REPORT.md).
+
 # 🔄 Changelog: Unit-Building Scaling System
 
 ## 📅 Date: 2026-05-08

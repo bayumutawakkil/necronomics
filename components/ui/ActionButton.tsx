@@ -1,7 +1,9 @@
 'use client';
 
 import React from 'react';
-import { Resources } from '@/types/game';
+import { Resources, ResourceType } from '@/types/game';
+import { RESOURCE_METADATA } from '@/lib/game/constants';
+import { formatMissingResources } from '@/lib/game/formatters';
 import { LockIcon, ResourceIcon } from '@/components/ui/Icons';
 
 interface ActionButtonProps {
@@ -21,17 +23,6 @@ interface ActionButtonProps {
   colorClass?: string;
   variant?: 'primary' | 'secondary' | 'danger' | 'success' | 'ritual';
 }
-
-const RESOURCE_SHORT_LABELS: Record<keyof Resources, string> = {
-  corpse: 'corpse',
-  bone: 'bone',
-  flesh: 'flesh',
-  soul_residue: 'soul',
-  necrotic_cement: 'cement',
-  biomatter_fuel: 'fuel',
-  magic_battery: 'battery',
-  ritual_energy: 'ritual',
-};
 
 export function ActionButton({
   icon,
@@ -64,25 +55,31 @@ export function ActionButton({
   }[variant];
 
   const costEntries = costs
-    ? (Object.entries(costs).filter(([, amt]) => (amt ?? 0) > 0) as [keyof Resources, number][])
+    ? (Object.entries(costs).filter(([, amt]) => (amt ?? 0) > 0) as [ResourceType, number][])
     : [];
 
   const missingSummary =
-    resources && costEntries.length > 0
-      ? costEntries
-          .filter(([res, amt]) => resources[res] < amt)
-          .map(([res, amt]) => `${Math.ceil(amt - resources[res])} ${RESOURCE_SHORT_LABELS[res]}`)
+    resources && costEntries.length > 0 && costs
+      ? formatMissingResources(costs, resources)
       : [];
 
   const lockPercent = lockProgress
     ? Math.min(100, Math.round((lockProgress.current / Math.max(1, lockProgress.target)) * 100))
     : 0;
 
+  const disabledReason = locked && lockProgress
+    ? `Locked until ${lockProgress.target} ${lockProgress.unit} (${lockProgress.current}/${lockProgress.target})`
+    : missingSummary.length > 0
+      ? `Insufficient resources: need +${missingSummary.join(', ')}`
+      : undefined;
+
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
+      aria-label={disabled && disabledReason ? `${label} — ${disabledReason}` : undefined}
+      title={disabled ? disabledReason : undefined}
       className={`relative overflow-hidden group w-full px-3.5 py-3 rounded-xl border text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 flex flex-col gap-2 ${
         disabled
           ? 'bg-[#0b0912]/80 border-slate-800/80 text-slate-300 cursor-not-allowed'
@@ -136,7 +133,6 @@ export function ActionButton({
         </div>
       </div>
 
-      {/* Locked requirement progress */}
       {locked && lockProgress && (
         <div className="relative z-10 flex flex-col gap-1 rounded-lg bg-amber-950/30 border border-amber-500/30 px-2.5 py-1.5">
           <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-amber-200">
@@ -151,7 +147,14 @@ export function ActionButton({
               {lockProgress.target.toLocaleString()}
             </span>
           </div>
-          <div className="w-full h-1 bg-slate-900 rounded-full overflow-hidden">
+          <div
+            role="progressbar"
+            aria-label={`Unlock progress for ${label}`}
+            aria-valuenow={lockPercent}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="w-full h-1 bg-slate-900 rounded-full overflow-hidden"
+          >
             <div
               className="h-full bg-amber-400 rounded-full transition-all duration-300"
               style={{ width: `${lockPercent}%` }}
@@ -160,7 +163,6 @@ export function ActionButton({
         </div>
       )}
 
-      {/* Per-resource cost chips + effect */}
       {!locked && (costEntries.length > 0 || effectText) && (
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-slate-800/70">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -177,7 +179,7 @@ export function ActionButton({
                 >
                   <ResourceIcon name={res} size={12} />
                   <span>
-                    {amt} {RESOURCE_SHORT_LABELS[res]}
+                    {amt} {RESOURCE_METADATA[res].shortLabel}
                   </span>
                 </span>
               );
@@ -191,7 +193,7 @@ export function ActionButton({
               </span>
             )}
             {missingSummary.length > 0 && (
-              <span className="text-[10px] font-mono tabular-nums text-rose-300/90">
+              <span className="text-[10px] font-mono tabular-nums text-rose-300">
                 Need +{missingSummary.join(', ')}
               </span>
             )}

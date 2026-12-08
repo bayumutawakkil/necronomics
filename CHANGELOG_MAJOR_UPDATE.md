@@ -1,3 +1,5 @@
+> **Catatan Historis:** Changelog ini mencatat pembaruan tanggal 2026-05-08 sebelum major refactor. Untuk arsitektur, skema v2, dan status fitur terkini, lihat [`docs/GAME_DOCUMENTATION.md`](./docs/GAME_DOCUMENTATION.md) dan [`REFACTOR_REPORT.md`](./REFACTOR_REPORT.md).
+
 # 🚀 Major Update: Research System & Unit Cost Scaling
 
 ## 📅 Date: 2026-05-08

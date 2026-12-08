@@ -3,27 +3,45 @@
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import { persist } from 'zustand/middleware';
-import { ResearchState } from '@/types/research';
+import type { ActionResult } from '@/types/game';
+import type { Research, ResearchId, ResearchState, ResearchStatus } from '@/types/research';
 import { RESEARCHES } from '@/lib/game/researches';
+import {
+  deductResourcesMut,
+  getResearchStatus as getDomainResearchStatus,
+  isResearchAvailable as isDomainResearchAvailable,
+} from '@/lib/game/actions';
+import { advanceResearchProgressMut } from '@/lib/game/simulation';
+import {
+  createInitialResearchState,
+  migrateResearchState,
+  RESEARCH_SAVE_VERSION,
+} from '@/lib/game/migration';
+import { useGameStore } from '@/stores/useGameStore';
 
-interface ResearchStore extends ResearchState {
-  // Actions
-  startResearch: (researchId: string) => boolean;
+export interface ResearchStore extends ResearchState {
+  startResearch: (researchId: ResearchId) => boolean;
+  startResearchWithCost: (researchId: ResearchId) => ActionResult<Research>;
   cancelResearch: () => void;
-  completeResearch: (researchId: string) => void;
-  updateResearchProgress: (delta: number) => void;
-  
-  // Queries
-  isResearchCompleted: (researchId: string) => boolean;
-  isResearchAvailable: (researchId: string, corpsesProcessed: number, buildingsBuilt: number) => boolean;
-  getResearchStatus: (researchId: string, corpsesProcessed: number, buildingsBuilt: number) => 'locked' | 'available' | 'researching' | 'completed';
+  completeResearch: (researchId: ResearchId) => void;
+  updateResearchProgress: (delta: number) => ResearchId | null;
+  resetResearch: () => void;
+  loadResearch: (rawState: unknown) => void;
+
+  isResearchCompleted: (researchId: ResearchId) => boolean;
+  isResearchAvailable: (
+    researchId: ResearchId,
+    corpsesProcessed: number,
+    buildingsBuilt: number,
+  ) => boolean;
+  getResearchStatus: (
+    researchId: ResearchId,
+    corpsesProcessed: number,
+    buildingsBuilt: number,
+  ) => ResearchStatus;
 }
 
-const INITIAL_STATE: ResearchState = {
-  completedResearches: [],
-  currentResearch: null,
-  availableResearches: [],
-};
+const INITIAL_STATE: ResearchState = createInitialResearchState();
 
 export const useResearchStore = create<ResearchStore>()(
   persist(
@@ -32,11 +50,10 @@ export const useResearchStore = create<ResearchStore>()(
 
       startResearch: (researchId) => {
         const state = get();
-        if (state.currentResearch) return false; // Already researching
-        
+        if (state.currentResearch) return false;
         const research = RESEARCHES[researchId];
         if (!research) return false;
-        
+
         set((s) => {
           s.currentResearch = {
             researchId,
@@ -44,8 +61,70 @@ export const useResearchStore = create<ResearchStore>()(
             progress: 0,
           };
         });
-        
         return true;
+      },
+
+      startResearchWithCost: (researchId) => {
+        const state = get();
+        if (state.currentResearch) {
+          return {
+            success: false,
+            reason: 'lab_busy',
+            message: 'Another experiment is already in progress.',
+          };
+        }
+
+        const research = RESEARCHES[researchId];
+        if (!research) {
+          return {
+            success: false,
+            reason: 'not_found',
+            message: 'Research not found.',
+          };
+        }
+
+        const gameStats = useGameStore.getState().stats;
+        if (
+          !isDomainResearchAvailable(
+            researchId,
+            state.completedResearches,
+            gameStats.totalCorpsesProcessed,
+            gameStats.totalBuildingsBuilt,
+          )
+        ) {
+          return {
+            success: false,
+            reason: 'locked',
+            message: 'Research prerequisites are not yet met.',
+          };
+        }
+
+        let paid = false;
+        useGameStore.setState((gameDraft) => {
+          paid = deductResourcesMut(gameDraft.resources, research.cost);
+        });
+
+        if (!paid) {
+          return {
+            success: false,
+            reason: 'insufficient_resources',
+            message: 'Not enough resources!',
+          };
+        }
+
+        set((s) => {
+          s.currentResearch = {
+            researchId,
+            startedAt: Date.now(),
+            progress: 0,
+          };
+        });
+
+        return {
+          success: true,
+          message: `Started researching: ${research.name}`,
+          data: research,
+        };
       },
 
       cancelResearch: () => {
@@ -64,76 +143,49 @@ export const useResearchStore = create<ResearchStore>()(
       },
 
       updateResearchProgress: (delta) => {
+        let completedId: ResearchId | null = null;
         set((s) => {
-          if (s.currentResearch) {
-            const research = RESEARCHES[s.currentResearch.researchId];
-            if (research) {
-              s.currentResearch.progress += (delta / research.duration) * 100;
-              
-              // Auto-complete when progress reaches 100%
-              if (s.currentResearch.progress >= 100) {
-                if (!s.completedResearches.includes(s.currentResearch.researchId)) {
-                  s.completedResearches.push(s.currentResearch.researchId);
-                }
-                s.currentResearch = null;
-              }
-            }
-          }
+          completedId = advanceResearchProgressMut(s, delta);
         });
+        return completedId;
       },
 
-      isResearchCompleted: (researchId) => {
-        return get().completedResearches.includes(researchId);
-      },
+      resetResearch: () => set(() => createInitialResearchState()),
 
-      isResearchAvailable: (researchId, corpsesProcessed, buildingsBuilt) => {
-        const state = get();
-        const research = RESEARCHES[researchId];
-        if (!research) return false;
-        
-        // Check if already completed
-        if (state.completedResearches.includes(researchId)) return false;
-        
-        // Check prerequisites
-        const prereqsMet = research.prerequisites.every(prereqId => 
-          state.completedResearches.includes(prereqId)
-        );
-        if (!prereqsMet) return false;
-        
-        // Check corpses requirement
-        if (research.requiredCorpsesProcessed && corpsesProcessed < research.requiredCorpsesProcessed) {
-          return false;
-        }
-        
-        // Check buildings requirement
-        if (research.requiredBuildingsBuilt && buildingsBuilt < research.requiredBuildingsBuilt) {
-          return false;
-        }
-        
-        return true;
-      },
+      loadResearch: (rawState) => set(() => migrateResearchState(rawState, 2)),
+
+      isResearchCompleted: (researchId) => get().completedResearches.includes(researchId),
+
+      isResearchAvailable: (researchId, corpsesProcessed, buildingsBuilt) =>
+        isDomainResearchAvailable(
+          researchId,
+          get().completedResearches,
+          corpsesProcessed,
+          buildingsBuilt,
+        ),
 
       getResearchStatus: (researchId, corpsesProcessed, buildingsBuilt) => {
         const state = get();
-        
-        if (state.completedResearches.includes(researchId)) {
-          return 'completed';
-        }
-        
-        if (state.currentResearch?.researchId === researchId) {
-          return 'researching';
-        }
-        
-        if (state.isResearchAvailable(researchId, corpsesProcessed, buildingsBuilt)) {
-          return 'available';
-        }
-        
-        return 'locked';
+        return getDomainResearchStatus(
+          researchId,
+          state.completedResearches,
+          state.currentResearch?.researchId ?? null,
+          corpsesProcessed,
+          buildingsBuilt,
+        );
       },
     })),
     {
       name: 'necroconomics-research-state',
-      version: 1,
-    }
-  )
+      version: RESEARCH_SAVE_VERSION,
+      partialize: (state) => ({
+        completedResearches: state.completedResearches,
+        currentResearch: state.currentResearch,
+      }),
+      migrate: (persisted, version) => migrateResearchState(persisted, version),
+    },
+  ),
 );
+
+export const selectCompletedResearches = (state: ResearchStore) => state.completedResearches;
+export const selectCurrentResearch = (state: ResearchStore) => state.currentResearch;

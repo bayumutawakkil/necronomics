@@ -1,7 +1,8 @@
 'use client';
 
-import { RESOURCE_NAMES } from '@/types/game';
-import type { Resources } from '@/types/game';
+import React from 'react';
+import { RESOURCE_METADATA } from '@/lib/game/constants';
+import type { Resources, ResourceType } from '@/types/game';
 import { ArrowDownIcon, ArrowUpIcon, ResourceIcon } from '@/components/ui/Icons';
 import { InfoHint } from '@/components/ui/Tooltip';
 
@@ -10,9 +11,12 @@ interface ResourceRatesPanelProps {
   resources?: Resources;
 }
 
-export function ResourceRatesPanel({ rates, resources }: ResourceRatesPanelProps) {
-  const sortedRates = (Object.entries(rates) as [keyof Resources, number | undefined][])
-    .filter((entry): entry is [keyof Resources, number] => entry[1] !== undefined && entry[1] !== 0)
+export const ResourceRatesPanel = React.memo(function ResourceRatesPanel({
+  rates,
+  resources,
+}: ResourceRatesPanelProps) {
+  const sortedRates = (Object.entries(rates) as [ResourceType, number | undefined][])
+    .filter((entry): entry is [ResourceType, number] => entry[1] !== undefined && entry[1] !== 0)
     .sort(([, a], [, b]) => Math.abs(b) - Math.abs(a));
 
   if (sortedRates.length === 0) {
@@ -54,7 +58,10 @@ export function ResourceRatesPanel({ rates, resources }: ResourceRatesPanelProps
           const displayRate = Math.abs(rate).toFixed(2);
           const currentAmount = resources?.[resource];
           const isDepletingSoon =
-            !isIncome && currentAmount !== undefined && currentAmount > 0 && currentAmount / Math.abs(rate) < 60;
+            !isIncome &&
+            currentAmount !== undefined &&
+            currentAmount > 0 &&
+            currentAmount / Math.abs(rate) < 60;
 
           return (
             <div
@@ -70,7 +77,7 @@ export function ResourceRatesPanel({ rates, resources }: ResourceRatesPanelProps
               <div className="flex items-center gap-2 min-w-0">
                 <ResourceIcon name={resource} size={15} className="shrink-0" />
                 <span className="text-xs font-medium text-slate-200 truncate">
-                  {RESOURCE_NAMES[resource]}
+                  {RESOURCE_METADATA[resource].label}
                 </span>
               </div>
 
@@ -91,4 +98,4 @@ export function ResourceRatesPanel({ rates, resources }: ResourceRatesPanelProps
       </div>
     </div>
   );
-}
+});

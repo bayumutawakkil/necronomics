@@ -1,10 +1,10 @@
 /**
- * Research definitions
+ * Research tree definitions and category metadata.
  */
 
-import { Research } from '@/types/research';
+import type { Research, ResearchCategory, ResearchId } from '@/types/research';
 
-export const RESEARCHES: Record<string, Research> = {
+export const RESEARCHES: Record<ResearchId, Research> = {
   // ===== EFFICIENCY TREE =====
   basic_necromancy: {
     id: 'basic_necromancy',
@@ -19,7 +19,7 @@ export const RESEARCHES: Record<string, Research> = {
       unitEfficiencyBonus: { skeleton: 0.2 },
     },
   },
-  
+
   advanced_reanimation: {
     id: 'advanced_reanimation',
     name: 'Advanced Reanimation',
@@ -34,7 +34,7 @@ export const RESEARCHES: Record<string, Research> = {
       unitEfficiencyBonus: { zombie: 0.25 },
     },
   },
-  
+
   spectral_mastery: {
     id: 'spectral_mastery',
     name: 'Spectral Mastery',
@@ -49,7 +49,7 @@ export const RESEARCHES: Record<string, Research> = {
       unitEfficiencyBonus: { ghost: 0.15 },
     },
   },
-  
+
   // ===== PRODUCTION TREE =====
   efficient_harvesting: {
     id: 'efficient_harvesting',
@@ -64,7 +64,7 @@ export const RESEARCHES: Record<string, Research> = {
       buildingProductionMultiplier: { morgue: 1.5 },
     },
   },
-  
+
   industrial_processing: {
     id: 'industrial_processing',
     name: 'Industrial Processing',
@@ -78,7 +78,7 @@ export const RESEARCHES: Record<string, Research> = {
       buildingProductionMultiplier: { bone_mill: 1.4 },
     },
   },
-  
+
   mass_production: {
     id: 'mass_production',
     name: 'Mass Production',
@@ -100,7 +100,7 @@ export const RESEARCHES: Record<string, Research> = {
       },
     },
   },
-  
+
   // ===== UNITS TREE =====
   preservation_techniques: {
     id: 'preservation_techniques',
@@ -115,7 +115,7 @@ export const RESEARCHES: Record<string, Research> = {
       decayRateReduction: { skeleton: 0.5 },
     },
   },
-  
+
   reinforced_bodies: {
     id: 'reinforced_bodies',
     name: 'Reinforced Bodies',
@@ -129,7 +129,7 @@ export const RESEARCHES: Record<string, Research> = {
       decayRateReduction: { zombie: 0.4 },
     },
   },
-  
+
   eternal_binding: {
     id: 'eternal_binding',
     name: 'Eternal Binding',
@@ -150,7 +150,7 @@ export const RESEARCHES: Record<string, Research> = {
       },
     },
   },
-  
+
   // ===== BUILDINGS TREE =====
   expanded_facilities: {
     id: 'expanded_facilities',
@@ -165,7 +165,7 @@ export const RESEARCHES: Record<string, Research> = {
       maxUnitsIncrease: 2,
     },
   },
-  
+
   optimized_workflow: {
     id: 'optimized_workflow',
     name: 'Optimized Workflow',
@@ -179,7 +179,7 @@ export const RESEARCHES: Record<string, Research> = {
       maintenanceReduction: 0.25,
     },
   },
-  
+
   mega_structures: {
     id: 'mega_structures',
     name: 'Mega Structures',
@@ -194,7 +194,7 @@ export const RESEARCHES: Record<string, Research> = {
       maxUnitsIncrease: 3,
     },
   },
-  
+
   // ===== COST REDUCTION TREE =====
   efficient_necromancy: {
     id: 'efficient_necromancy',
@@ -209,7 +209,7 @@ export const RESEARCHES: Record<string, Research> = {
       unitCostReduction: { skeleton: 0.2 },
     },
   },
-  
+
   bulk_reanimation: {
     id: 'bulk_reanimation',
     name: 'Bulk Reanimation',
@@ -225,7 +225,10 @@ export const RESEARCHES: Record<string, Research> = {
   },
 };
 
-export const RESEARCH_CATEGORIES = {
+export const RESEARCH_CATEGORIES: Record<
+  ResearchCategory,
+  { name: string; icon: string; color: string }
+> = {
   efficiency: { name: 'Efficiency', icon: '⚡', color: '#8b5cf6' },
   production: { name: 'Production', icon: '🏭', color: '#22c55e' },
   units: { name: 'Units', icon: '🦴', color: '#d6cfbc' },

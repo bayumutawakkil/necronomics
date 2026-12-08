@@ -165,12 +165,24 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
   .animate-fog-drift,
   .animate-skull-pulse,
   .animate-heartbeat-glow,
+  .animate-fade-in-up,
   .animate-progress-shimmer,
+  .animate-toast-timer,
   .animate-pulse,
   .animate-ping {
     animation: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
   }
 }

@@ -1,150 +1,137 @@
 /**
- * Core game entity types for Necroconomics
- * Single source of truth for all game data structures
+ * Core game entity types for Necroconomics.
+ * Single source of truth for all game data structures (v2 camelCase schema).
  */
 
-export type GamePhase = 'early' | 'mid' | 'late' | 'endgame';
-export type UnitType = 'skeleton' | 'zombie' | 'ghoul' | 'ghost' | 'vampire';
-export type BuildingType = 'morgue' | 'bone_mill' | 'necro_factory' | 'ritual_chamber' | 'decay_pit' | 'graveyard';
-export type ResourceType = 
-  | 'corpse' 
-  | 'bone' 
-  | 'flesh' 
-  | 'soul_residue' 
-  | 'necrotic_cement' 
-  | 'biomatter_fuel' 
-  | 'magic_battery' 
-  | 'ritual_energy';
+export const GAME_PHASES = ['early', 'mid', 'late', 'endgame'] as const;
+export type GamePhase = (typeof GAME_PHASES)[number];
+
+export const UNIT_TYPES = ['skeleton', 'zombie', 'ghoul', 'ghost', 'vampire'] as const;
+export type UnitType = (typeof UNIT_TYPES)[number];
+
+export const BUILDING_TYPES = [
+  'morgue',
+  'bone_mill',
+  'necro_factory',
+  'ritual_chamber',
+  'decay_pit',
+  'graveyard',
+] as const;
+export type BuildingType = (typeof BUILDING_TYPES)[number];
+
+export const RESOURCE_TYPES = [
+  'corpse',
+  'bone',
+  'flesh',
+  'soul_residue',
+  'necrotic_cement',
+  'biomatter_fuel',
+  'magic_battery',
+  'ritual_energy',
+] as const;
+export type ResourceType = (typeof RESOURCE_TYPES)[number];
 
 export type EventSeverity = 'info' | 'warning' | 'crisis';
 export type EventType = 'crisis' | 'milestone' | 'flavor';
 
 // ============ RESOURCES ============
-export interface Resources {
-  corpse: number;
-  bone: number;
-  flesh: number;
-  soul_residue: number;
-  necrotic_cement: number;
-  biomatter_fuel: number;
-  magic_battery: number;
-  ritual_energy: number;
-}
 
-export type ResourceRates = Record<string, number>;
+export type Resources = Record<ResourceType, number>;
+export type ResourceRates = Partial<Record<ResourceType, number>>;
 
 // ============ UNITS ============
+
 export interface Unit {
   id: string;
   type: UnitType;
-  freshness: number; // 0-100, how fresh the corpse is
-  efficiency: number; // 0-1, work efficiency multiplier
-  decay_rate: number; // per second
-  insanity_risk: number; // 0-1, risk of going rogue
-  created_at: number; // timestamp
-  maintenance_cost: Partial<Resources>;
-  assigned_to?: string; // building ID if assigned, undefined if unassigned
+  /** 0-100; units with decayRate > 0 collapse when freshness reaches 0. */
+  freshness: number;
+  efficiency: number;
+  decayRate: number;
+  /** @reserved Reserved for future insanity mechanic (not active in current simulation). */
+  insanityRisk: number;
+  createdAt: number;
+  maintenanceCost: Partial<Resources>;
+  assignedTo?: string;
 }
 
 // ============ BUILDINGS ============
+
 export interface Building {
   id: string;
   type: BuildingType;
   level: number;
   efficiency: number;
-  production_rate: Partial<Resources>; // per second
-  maintenance_cost: Partial<Resources>; // per second
-  is_active: boolean;
-  created_at: number;
-  assigned_units: string[]; // unit IDs assigned to this building
-}
-
-// ============ PRODUCTION CHAINS ============
-export interface ProductionChain {
-  id: string;
-  name: string;
-  input: Partial<Resources>;
-  output: Partial<Resources>;
-  duration: number; // seconds
-  assigned_units: string[]; // unit IDs
-  is_active: boolean;
-  efficiency: number;
+  productionRate: Partial<Resources>;
+  maintenanceCost: Partial<Resources>;
+  isActive: boolean;
+  createdAt: number;
+  assignedUnits: string[];
 }
 
 // ============ GAME STATE ============
-export interface GameState {
-  // Core identifiers
-  colony_name: string;
-  save_id: string;
-  user_id: string;
 
-  // Resources
+export interface GameStats {
+  totalCorpsesProcessed: number;
+  totalUndeadCreated: number;
+  totalBuildingsBuilt: number;
+  uptimeSeconds: number;
+}
+
+export interface GameState {
+  colonyName: string;
+  saveId: string;
+  userId: string;
+
   resources: Resources;
   resourceRates: ResourceRates;
 
-  // Colony entities
   units: Unit[];
   buildings: Building[];
-  productionChains: ProductionChain[];
 
-  // Unit cost tracking (increases with each unit created, decreases when unit dies)
-  unitCostMultipliers: Record<UnitType, number>;
-  unitCreatedCounts: Record<UnitType, number>; // Total ever created
-  unitCurrentCounts: Record<UnitType, number>; // Currently alive
+  unitCreatedCounts: Record<UnitType, number>;
+  unitCurrentCounts: Record<UnitType, number>;
 
-  // Game progression
   tick: number;
   lastSaved: number;
   gamePhase: GamePhase;
-  totalCorpsesProcessed: number;
 
-  // Statistics
-  stats: {
-    total_corpses_processed: number;
-    total_undead_created: number;
-    total_buildings_built: number;
-    uptime_seconds: number;
-  };
+  stats: GameStats;
 }
 
-// ============ EVENTS ============
-export interface GameEvent {
-  id: string;
-  save_id: string;
-  event_type: EventType;
-  severity: EventSeverity;
-  payload: Record<string, unknown>;
-  created_at: number;
-}
+// ============ DOMAIN HELPERS ============
+
+export type Rng = () => number;
+
+export type ActionResult<T = void> =
+  | { success: true; message: string; data?: T }
+  | { success: false; reason: string; message: string };
 
 // ============ UI STATE ============
+
+export interface NotificationItem {
+  id: string;
+  message: string;
+  severity: EventSeverity;
+  timestamp: number;
+}
+
 export interface UIState {
-  // Panel visibility
   panelVisibility: {
     resources: boolean;
     units: boolean;
     buildings: boolean;
     events: boolean;
   };
-
-  // Notifications
-  notifications: Array<{
-    id: string;
-    message: string;
-    severity: EventSeverity;
-    timestamp: number;
-  }>;
-
-  // Modals
+  notifications: NotificationItem[];
   activeModal: string | null;
   modalData: Record<string, unknown>;
-
-  // Selection
   selectedUnitId: string | null;
   selectedBuildingId: string | null;
 }
 
-// ============ GAME CONFIG ============
+// ============ DISPLAY NAMES ============
+
 export const RESOURCE_NAMES: Record<ResourceType, string> = {
   corpse: 'Corpses',
   bone: 'Bone',
