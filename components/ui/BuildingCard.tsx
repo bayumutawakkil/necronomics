@@ -1,44 +1,33 @@
 'use client';
 
-import { Building, Resources } from '@/types/game';
-import { GAME_CONFIG } from '@/lib/game/constants';
+import React, { useMemo } from 'react';
+import { Building, BuildingType, Resources, ResourceType, Unit } from '@/types/game';
+import { BUILDING_METADATA, GAME_CONFIG } from '@/lib/game/constants';
 import { RESEARCHES } from '@/lib/game/researches';
 import {
-  calculateBuildingEfficiency,
   calculateBuildingUpgradeCost,
-  calculateMaintenanceMultiplier,
+  calculateGroupedBuildingRates,
   getBuildingEffectiveStats,
   getMaxUnitsPerBuilding,
-  getUnitEffectiveStats,
 } from '@/lib/game/calculations';
 import { BuildingIcon, ResourceIcon, UnitIcon } from '@/components/ui/Icons';
 import { InfoHint } from '@/components/ui/Tooltip';
+import type { ResearchId } from '@/types/research';
 
 interface BuildingCardProps {
-  building: Building;
-  assignedCount?: number;
-  count?: number;
+  groupBuildings: Building[];
+  unitsById: ReadonlyMap<string, Unit>;
   idlePreferredCount?: number;
-  onAssign?: (buildingType: string) => void;
-  onUnassign?: (buildingType: string) => void;
+  onAssign?: (buildingType: BuildingType, level: number) => void;
+  onUnassign?: (buildingType: BuildingType, level: number) => void;
   onUpgrade?: (buildingId: string) => void;
-  completedResearches?: string[];
+  completedResearches?: readonly string[];
   resources?: Resources;
 }
 
-const BUILDING_META: Record<string, { name: string; color: string }> = {
-  morgue: { name: 'Morgue', color: 'text-amber-100' },
-  bone_mill: { name: 'Bone Mill', color: 'text-orange-300' },
-  necro_factory: { name: 'Necro Factory', color: 'text-violet-300' },
-  ritual_chamber: { name: 'Ritual Chamber', color: 'text-rose-400' },
-  decay_pit: { name: 'Decay Pit', color: 'text-emerald-400' },
-  graveyard: { name: 'Graveyard', color: 'text-yellow-200' },
-};
-
-export function BuildingCard({
-  building,
-  assignedCount = 0,
-  count = 1,
+export const BuildingCard = React.memo(function BuildingCard({
+  groupBuildings,
+  unitsById,
   idlePreferredCount,
   onAssign,
   onUnassign,
@@ -46,66 +35,62 @@ export function BuildingCard({
   completedResearches = [],
   resources,
 }: BuildingCardProps) {
-  const meta = BUILDING_META[building.type] ?? { name: building.type, color: 'text-slate-200' };
-  const effectiveBuildingStats = getBuildingEffectiveStats(building.type, completedResearches);
-  const prodEntries = Object.entries(effectiveBuildingStats.productionRate).filter(
-    ([, v]) => v && v > 0,
-  ) as [keyof Resources, number][];
-  const maintEntries = Object.entries(effectiveBuildingStats.maintenanceCost).filter(
-    ([, v]) => v && v > 0,
-  ) as [keyof Resources, number][];
+  const building = groupBuildings[0];
+  const count = groupBuildings.length;
+  const assignedCount = useMemo(
+    () => groupBuildings.reduce((sum, b) => sum + b.assignedUnits.length, 0),
+    [groupBuildings],
+  );
+
+  const meta = BUILDING_METADATA[building.type];
+  const effectiveBuildingStats = useMemo(
+    () => getBuildingEffectiveStats(building.type, completedResearches),
+    [building.type, completedResearches],
+  );
+
+  const groupedRates = useMemo(
+    () => calculateGroupedBuildingRates(groupBuildings, unitsById, completedResearches),
+    [groupBuildings, unitsById, completedResearches],
+  );
+
+  const prodEntries = Object.entries(groupedRates.output).filter(
+    ([, v]) => v !== undefined && v > 0,
+  ) as [ResourceType, number][];
+  const maintEntries = Object.entries(groupedRates.input).filter(
+    ([, v]) => v !== undefined && v > 0,
+  ) as [ResourceType, number][];
 
   const preferredUnit = effectiveBuildingStats.preferredUnit;
   const maxUnits = count * getMaxUnitsPerBuilding(completedResearches);
 
-  // Efficiency and production multiplier math
-  const avgUnitEfficiency = preferredUnit
-    ? getUnitEffectiveStats(preferredUnit, completedResearches).efficiency
-    : 0.8;
-  const unitEfficiencyBonus = assignedCount * avgUnitEfficiency;
-  const totalEfficiency = building.efficiency + unitEfficiencyBonus;
   const nextLevel = building.level + 1;
   const isMaxLevel = building.level >= GAME_CONFIG.MAX_BUILDING_LEVEL;
   const upgradeCost = isMaxLevel ? 0 : calculateBuildingUpgradeCost(building.type, nextLevel);
-  const nextEfficiency = isMaxLevel
-    ? building.efficiency
-    : calculateBuildingEfficiency(nextLevel);
-  const nextTotalEfficiency = nextEfficiency + unitEfficiencyBonus;
-  const maintenanceMultiplier = calculateMaintenanceMultiplier(unitEfficiencyBonus);
+  const nextYieldPrimary =
+    prodEntries.length > 0 ? (groupedRates.nextLevelOutput[prodEntries[0][0]] ?? 0) : 0;
 
   const canAffordUpgrade = resources ? resources.bone >= upgradeCost : false;
   const boneShortfall = resources ? Math.max(0, Math.ceil(upgradeCost - resources.bone)) : 0;
-
-  // Detect transactional input starvation on single-tick requirement
-  const isInputStarved =
-    building.isActive &&
-    resources !== undefined &&
-    maintEntries.some(([res, cost]) => resources[res] < cost * maintenanceMultiplier);
+  const isInputStarved = resources !== undefined && groupedRates.isInputStarved(resources);
+  const anyActive = groupBuildings.some((b) => b.isActive);
 
   const slotsFull = assignedCount >= maxUnits;
   const noIdleWorkers = idlePreferredCount !== undefined && idlePreferredCount <= 0;
   const assignDisabled = slotsFull || noIdleWorkers;
 
-  const productionResearches = completedResearches
-    .map((id) => RESEARCHES[id as keyof typeof RESEARCHES])
-    .filter((research) => research?.effects.buildingProductionMultiplier?.[building.type]);
-  const productionMultiplier = productionResearches.reduce(
-    (multiplier, research) =>
-      multiplier * (research.effects.buildingProductionMultiplier?.[building.type] ?? 1),
-    1,
-  );
+  const productionMultiplier = completedResearches.reduce((multiplier, id) => {
+    const research = RESEARCHES[id as ResearchId];
+    return multiplier * (research?.effects.buildingProductionMultiplier?.[building.type] ?? 1);
+  }, 1);
 
-  const decayResearches = preferredUnit
-    ? completedResearches
-        .map((id) => RESEARCHES[id as keyof typeof RESEARCHES])
-        .filter((research) => research?.effects.decayRateReduction?.[preferredUnit])
-    : [];
   const decayReduction = preferredUnit
-    ? decayResearches.reduce(
-        (reduction, research) =>
-          1 - (1 - reduction) * (1 - (research.effects.decayRateReduction?.[preferredUnit] ?? 0)),
-        0,
-      )
+    ? completedResearches.reduce((reduction, id) => {
+        const research = RESEARCHES[id as ResearchId];
+        return (
+          1 -
+          (1 - reduction) * (1 - (research?.effects.decayRateReduction?.[preferredUnit] ?? 0))
+        );
+      }, 0)
     : 0;
 
   const pipCount = Math.min(maxUnits, 15);
@@ -120,19 +105,21 @@ export function BuildingCard({
             <BuildingIcon name={building.type} size={20} />
           </div>
           <div className="flex flex-col min-w-0">
-            <span className={`text-sm font-bold uppercase tracking-wider font-display truncate ${meta.color}`}>
-              {meta.name}
+            <span
+              className={`text-sm font-bold uppercase tracking-wider font-display truncate ${meta.color}`}
+            >
+              {meta.label}
             </span>
             <span className="text-[11px] text-slate-400 font-mono tabular-nums">
               Owned <span className="text-bone font-semibold">×{count}</span>
-              <span className="mx-1.5 text-slate-600">·</span>
+              <span className="mx-1.5 text-slate-500">·</span>
               Lvl <span className="text-bone font-semibold">{building.level}/{GAME_CONFIG.MAX_BUILDING_LEVEL}</span>
             </span>
           </div>
         </div>
 
         {/* Status Pill */}
-        {!building.isActive ? (
+        {!anyActive ? (
           <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-950/50 border border-rose-500/35 shrink-0">
             <span className="h-2 w-2 rounded-full bg-rose-500" />
             <span className="text-[10px] font-mono font-bold text-rose-300 uppercase tracking-wider">
@@ -174,9 +161,12 @@ export function BuildingCard({
               </span>
               <div className="flex flex-col gap-1">
                 {prodEntries.map(([res, rate]) => (
-                  <div key={res} className="flex items-center gap-1.5 text-emerald-400 font-mono tabular-nums font-semibold">
+                  <div
+                    key={res}
+                    className="flex items-center gap-1.5 text-emerald-400 font-mono tabular-nums font-semibold"
+                  >
                     <ResourceIcon name={res} size={14} />
-                    <span>+{(rate * totalEfficiency * count).toFixed(2)}/s</span>
+                    <span>+{rate.toFixed(2)}/s</span>
                   </div>
                 ))}
               </div>
@@ -188,9 +178,12 @@ export function BuildingCard({
               </span>
               <div className="flex flex-col gap-1">
                 {maintEntries.map(([res, cost]) => (
-                  <div key={res} className="flex items-center gap-1.5 text-amber-300 font-mono tabular-nums font-semibold">
+                  <div
+                    key={res}
+                    className="flex items-center gap-1.5 text-amber-300 font-mono tabular-nums font-semibold"
+                  >
                     <ResourceIcon name={res} size={14} />
-                    <span>-{(cost * maintenanceMultiplier * count).toFixed(2)}/s</span>
+                    <span>-{cost.toFixed(2)}/s</span>
                   </div>
                 ))}
               </div>
@@ -209,8 +202,11 @@ export function BuildingCard({
               </span>
               <span className="text-violet-300 font-bold">
                 {(building.efficiency * 100).toFixed(0)}%
-                {unitEfficiencyBonus > 0 && (
-                  <span className="text-sky-300"> + {(unitEfficiencyBonus * 100).toFixed(0)}% labor</span>
+                {groupedRates.unitEfficiencyBonus > 0 && (
+                  <span className="text-sky-300">
+                    {' '}
+                    + {(groupedRates.unitEfficiencyBonus * 100).toFixed(0)}% labor
+                  </span>
                 )}
               </span>
             </div>
@@ -219,7 +215,7 @@ export function BuildingCard({
               <div className="flex items-center justify-between text-slate-400">
                 <span>Lvl {nextLevel} yield:</span>
                 <span className="text-emerald-300 font-semibold">
-                  +{(prodEntries[0][1] * nextTotalEfficiency * count).toFixed(2)}/s
+                  +{nextYieldPrimary.toFixed(2)}/s
                 </span>
               </div>
             )}
@@ -247,18 +243,23 @@ export function BuildingCard({
                   type="button"
                   onClick={() => onUpgrade?.(building.id)}
                   disabled={!canAffordUpgrade}
+                  aria-label={
+                    canAffordUpgrade
+                      ? `Upgrade ${meta.label} to level ${nextLevel} for ${upgradeCost} bone`
+                      : `Upgrade ${meta.label} disabled: need ${boneShortfall} more bone`
+                  }
                   title={
                     canAffordUpgrade
                       ? `Upgrade to level ${nextLevel} (${upgradeCost} bone)`
                       : `Need ${boneShortfall} more bone`
                   }
-                  className={`rounded-lg border px-2.5 py-1 text-[10px] font-display font-bold uppercase tracking-wider transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
+                  className={`min-h-[32px] rounded-lg border px-2.5 py-1 text-[10px] font-display font-bold uppercase tracking-wider transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
                     canAffordUpgrade
                       ? 'border-violet-400/45 bg-violet-500/20 text-violet-100 hover:bg-violet-500/35 cursor-pointer active:scale-95'
-                      : 'border-slate-800 bg-slate-900/80 text-slate-500 cursor-not-allowed'
+                      : 'border-slate-800 bg-slate-900/80 text-slate-400 cursor-not-allowed'
                   }`}
                 >
-                  Upgrade Lvl {nextLevel}
+                  {canAffordUpgrade ? `Upgrade Lvl ${nextLevel}` : `Need ${boneShortfall} bone`}
                 </button>
               )}
             </div>
@@ -306,11 +307,10 @@ export function BuildingCard({
               <span className={assignedCount >= maxUnits ? 'text-amber-300' : 'text-emerald-400'}>
                 {assignedCount}
               </span>
-              <span className="text-slate-500">/{maxUnits}</span>
+              <span className="text-slate-400">/{maxUnits}</span>
             </div>
           </div>
 
-          {/* Visual slot pips */}
           <div className="flex gap-1" aria-hidden="true">
             {Array.from({ length: pipCount }).map((_, idx) => (
               <span
@@ -325,16 +325,28 @@ export function BuildingCard({
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => onUnassign?.(building.type)}
+              onClick={() => onUnassign?.(building.type, building.level)}
               disabled={assignedCount <= 0}
-              className="flex-1 py-1.5 px-2 text-[10px] uppercase tracking-wider font-bold rounded-lg bg-rose-500/10 text-rose-300 border border-rose-500/25 hover:bg-rose-500/20 hover:border-rose-400/50 disabled:opacity-35 disabled:cursor-not-allowed transition-all duration-200 active:scale-[0.98] cursor-pointer font-display focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+              aria-label={
+                assignedCount <= 0
+                  ? `Remove ${preferredUnit} disabled: no assigned workers`
+                  : `Remove 1 ${preferredUnit} from ${meta.label}`
+              }
+              className="min-h-[36px] flex-1 py-1.5 px-2 text-[10px] uppercase tracking-wider font-bold rounded-lg bg-rose-500/10 text-rose-300 border border-rose-500/25 hover:bg-rose-500/20 hover:border-rose-400/50 disabled:opacity-45 disabled:cursor-not-allowed transition-all duration-200 active:scale-[0.98] cursor-pointer font-display focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
             >
               − Remove
             </button>
             <button
               type="button"
-              onClick={() => onAssign?.(building.type)}
+              onClick={() => onAssign?.(building.type, building.level)}
               disabled={assignDisabled}
+              aria-label={
+                slotsFull
+                  ? `Assign ${preferredUnit} disabled: all worker slots are full`
+                  : noIdleWorkers
+                    ? `Assign ${preferredUnit} disabled: no idle ${preferredUnit}s available`
+                    : `Assign 1 idle ${preferredUnit} to ${meta.label}`
+              }
               title={
                 slotsFull
                   ? 'All worker slots are full'
@@ -342,7 +354,7 @@ export function BuildingCard({
                     ? `Raise more ${preferredUnit}s first`
                     : `Assign 1 idle ${preferredUnit}`
               }
-              className="flex-1 py-1.5 px-2 text-[10px] uppercase tracking-wider font-bold rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 hover:border-emerald-400/60 disabled:opacity-45 disabled:bg-slate-900 disabled:text-slate-400 disabled:border-slate-800 disabled:cursor-not-allowed transition-all duration-200 active:scale-[0.98] cursor-pointer font-display focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="min-h-[36px] flex-1 py-1.5 px-2 text-[10px] uppercase tracking-wider font-bold rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 hover:border-emerald-400/60 disabled:opacity-55 disabled:bg-slate-900 disabled:text-slate-400 disabled:border-slate-800 disabled:cursor-not-allowed transition-all duration-200 active:scale-[0.98] cursor-pointer font-display focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               {slotsFull ? 'Slots Full' : noIdleWorkers ? `No Idle ${preferredUnit}` : '+ Assign'}
             </button>
@@ -351,4 +363,4 @@ export function BuildingCard({
       )}
     </article>
   );
-}
+});

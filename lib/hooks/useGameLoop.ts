@@ -60,7 +60,15 @@ export function useGameLoop(): void {
   useEffect(() => {
     const interval = setInterval(() => {
       useGameStore.getState().processTick();
-      useResearchStore.getState().updateResearchProgress(1);
+      const completedId = useResearchStore.getState().updateResearchProgress(1);
+      if (completedId) {
+        const research = RESEARCHES[completedId];
+        if (research) {
+          useUIStore
+            .getState()
+            .addNotification(`Research perfected: ${research.name}!`, 'info');
+        }
+      }
     }, GAME_CONFIG.TICK_INTERVAL);
 
     return () => clearInterval(interval);

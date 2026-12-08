@@ -1,19 +1,21 @@
 'use client';
 
-import { useState } from 'react';
-import { Building, Unit, Resources, GameStats } from '@/types/game';
+import React, { useMemo } from 'react';
+import { Building, GameStats, Unit } from '@/types/game';
+import { BUILDING_METADATA, RESOURCE_METADATA } from '@/lib/game/constants';
 import {
   calculateResourceFlowBreakdown,
   calculateUnitEfficiencyBonus,
 } from '@/lib/game/calculations';
+import { formatDuration } from '@/lib/game/formatters';
 import {
-  ClockIcon,
-  HourglassIcon,
-  CorpseIcon,
-  ZombieIcon,
-  ResourceIcon,
-  ArrowUpIcon,
   ArrowDownIcon,
+  ArrowUpIcon,
+  ClockIcon,
+  CorpseIcon,
+  HourglassIcon,
+  ResourceIcon,
+  ZombieIcon,
 } from '@/components/ui/Icons';
 import { InfoHint } from '@/components/ui/Tooltip';
 
@@ -22,35 +24,21 @@ interface StatsPanelProps {
   tick: number;
   buildings?: Building[];
   units?: Unit[];
+  completedResearches?: readonly string[];
 }
 
-const RESOURCE_LABELS: Record<keyof Resources, string> = {
-  corpse: 'Corpses',
-  bone: 'Bones',
-  flesh: 'Flesh',
-  soul_residue: 'Soul Residue',
-  necrotic_cement: 'Necro Cement',
-  biomatter_fuel: 'Biomatter Fuel',
-  magic_battery: 'Magic Battery',
-  ritual_energy: 'Ritual Energy',
-};
-
-export function StatsPanel({ stats, tick, buildings = [], units = [] }: StatsPanelProps) {
-  const [activeTab, setActiveTab] = useState<'analytics' | 'ledger'>('analytics');
-  const [expandedResource, setExpandedResource] = useState<string | null>(null);
-
-  const formatTime = (s: number) => {
-    const h = Math.floor(s / 3600);
-    const m = Math.floor((s % 3600) / 60);
-    const sec = Math.floor(s % 60);
-    if (h > 0) {
-      return `${h}h ${String(m).padStart(2, '0')}m ${String(sec).padStart(2, '0')}s`;
-    }
-    return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
-  };
+export function StatsPanel({
+  stats,
+  tick,
+  buildings = [],
+  units = [],
+  completedResearches = [],
+}: StatsPanelProps) {
+  const [activeTab, setActiveTab] = React.useState<'analytics' | 'ledger'>('analytics');
+  const [expandedResource, setExpandedResource] = React.useState<string | null>(null);
 
   const totalUndead = units.length;
-  const assignedUndead = units.filter((u) => u.assignedTo).length;
+  const assignedUndead = units.filter((u) => Boolean(u.assignedTo)).length;
   const idleUndead = totalUndead - assignedUndead;
 
   const avgFreshness =
@@ -61,14 +49,25 @@ export function StatsPanel({ stats, tick, buildings = [], units = [] }: StatsPan
   const globalEfficiencyBonus = calculateUnitEfficiencyBonus(units);
   const avgEfficiency = totalUndead > 0 ? (globalEfficiencyBonus / totalUndead) * 100 : 0;
 
-  const graveyards = buildings.filter((b) => b.type === 'graveyard').length;
-  const morgues = buildings.filter((b) => b.type === 'morgue').length;
-  const boneMills = buildings.filter((b) => b.type === 'bone_mill').length;
-  const factories = buildings.filter((b) => b.type === 'necro_factory').length;
-  const chambers = buildings.filter((b) => b.type === 'ritual_chamber').length;
-  const pits = buildings.filter((b) => b.type === 'decay_pit').length;
+  const buildingCounts = useMemo(() => {
+    const counts = {
+      graveyard: 0,
+      morgue: 0,
+      bone_mill: 0,
+      necro_factory: 0,
+      ritual_chamber: 0,
+      decay_pit: 0,
+    };
+    for (const b of buildings) {
+      counts[b.type] += 1;
+    }
+    return counts;
+  }, [buildings]);
 
-  const ledger = calculateResourceFlowBreakdown(buildings, units);
+  const ledger = useMemo(
+    () => calculateResourceFlowBreakdown(buildings, units, completedResearches),
+    [buildings, units, completedResearches],
+  );
 
   return (
     <div className="flex flex-col gap-4 bg-[#0d0b14]/95 border border-slate-800/80 rounded-xl p-4 backdrop-blur-md shadow-2xl animate-fade-in-up">
@@ -76,11 +75,13 @@ export function StatsPanel({ stats, tick, buildings = [], units = [] }: StatsPan
       <div className="flex items-center justify-between border-b border-slate-800/80 pb-2 gap-2">
         <div className="flex gap-1" role="tablist" aria-label="Colony metrics views">
           <button
+            id="metrics-tab-analytics"
             type="button"
             role="tab"
             aria-selected={activeTab === 'analytics'}
+            aria-controls="metrics-panel-analytics"
             onClick={() => setActiveTab('analytics')}
-            className={`px-3.5 py-1.5 rounded-lg font-display text-[11px] font-bold uppercase tracking-wider transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
+            className={`min-h-[34px] px-3.5 py-1.5 rounded-lg font-display text-[11px] font-bold uppercase tracking-wider transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
               activeTab === 'analytics'
                 ? 'bg-violet-600/20 border border-violet-400/40 text-bone'
                 : 'border border-transparent text-slate-400 hover:text-slate-200'
@@ -89,11 +90,13 @@ export function StatsPanel({ stats, tick, buildings = [], units = [] }: StatsPan
             Colony Analytics
           </button>
           <button
+            id="metrics-tab-ledger"
             type="button"
             role="tab"
             aria-selected={activeTab === 'ledger'}
+            aria-controls="metrics-panel-ledger"
             onClick={() => setActiveTab('ledger')}
-            className={`px-3.5 py-1.5 rounded-lg font-display text-[11px] font-bold uppercase tracking-wider transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
+            className={`min-h-[34px] px-3.5 py-1.5 rounded-lg font-display text-[11px] font-bold uppercase tracking-wider transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
               activeTab === 'ledger'
                 ? 'bg-violet-600/20 border border-violet-400/40 text-bone'
                 : 'border border-transparent text-slate-400 hover:text-slate-200'
@@ -104,14 +107,19 @@ export function StatsPanel({ stats, tick, buildings = [], units = [] }: StatsPan
         </div>
 
         <span className="text-[11px] font-mono tabular-nums text-slate-400 hidden sm:inline">
-          Total Created: {stats.totalUndeadCreated.toLocaleString()} undead · {stats.totalBuildingsBuilt.toLocaleString()} structures
+          Total Created: {stats.totalUndeadCreated.toLocaleString()} undead ·{' '}
+          {stats.totalBuildingsBuilt.toLocaleString()} structures
         </span>
       </div>
 
       {/* Tab 1: Colony Analytics */}
       {activeTab === 'analytics' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {/* Section A: Colony Timeline */}
+        <div
+          id="metrics-panel-analytics"
+          role="tabpanel"
+          aria-labelledby="metrics-tab-analytics"
+          className="grid grid-cols-1 md:grid-cols-3 gap-4"
+        >
           <div className="flex flex-col gap-2.5">
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 font-display">
               Colony Progress
@@ -127,7 +135,7 @@ export function StatsPanel({ stats, tick, buildings = [], units = [] }: StatsPan
                 <span className="text-slate-300 flex items-center gap-1.5">
                   <HourglassIcon size={14} /> Uptime
                 </span>
-                <span className="text-bone font-bold">{formatTime(stats.uptimeSeconds)}</span>
+                <span className="text-bone font-bold">{formatDuration(stats.uptimeSeconds)}</span>
               </div>
               <div className="flex items-center justify-between p-2.5 bg-[#090710]/85 border border-slate-800/80 rounded-lg">
                 <span className="text-slate-300 flex items-center gap-1.5">
@@ -144,7 +152,6 @@ export function StatsPanel({ stats, tick, buildings = [], units = [] }: StatsPan
             </div>
           </div>
 
-          {/* Section B: Workforce Overview */}
           <div className="flex flex-col gap-2.5">
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 font-display">
               Workforce Health
@@ -194,36 +201,17 @@ export function StatsPanel({ stats, tick, buildings = [], units = [] }: StatsPan
             </div>
           </div>
 
-          {/* Section C: Facility Distribution */}
           <div className="flex flex-col gap-2.5">
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 font-display">
               Infrastructure Count
             </h3>
             <div className="p-3 bg-[#090710]/85 border border-slate-800/80 rounded-lg text-xs font-mono tabular-nums grid grid-cols-2 gap-x-4 gap-y-2">
-              <div className="flex justify-between">
-                <span className="text-slate-300">Graveyard</span>
-                <span className="text-bone font-bold">{graveyards}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-300">Morgue</span>
-                <span className="text-bone font-bold">{morgues}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-300">Bone Mill</span>
-                <span className="text-bone font-bold">{boneMills}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-300">Factory</span>
-                <span className="text-bone font-bold">{factories}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-300">Ritual</span>
-                <span className="text-bone font-bold">{chambers}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-300">Decay Pit</span>
-                <span className="text-bone font-bold">{pits}</span>
-              </div>
+              {(Object.keys(buildingCounts) as (keyof typeof buildingCounts)[]).map((bType) => (
+                <div key={bType} className="flex justify-between">
+                  <span className="text-slate-300">{BUILDING_METADATA[bType].shortLabel}</span>
+                  <span className="text-bone font-bold">{buildingCounts[bType]}</span>
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -231,13 +219,18 @@ export function StatsPanel({ stats, tick, buildings = [], units = [] }: StatsPan
 
       {/* Tab 2: Economic Ledger */}
       {activeTab === 'ledger' && (
-        <div className="flex flex-col gap-2.5">
+        <div
+          id="metrics-panel-ledger"
+          role="tabpanel"
+          aria-labelledby="metrics-tab-ledger"
+          className="flex flex-col gap-2.5"
+        >
           <div className="flex items-center justify-between text-[11px] text-slate-400">
             <span>Select a resource row to inspect individual producers and upkeep sinks.</span>
             <InfoHint
               align="right"
               label="Economic ledger notes"
-              content="Ledger shows theoretical steady-state rates. Actual output pauses on any tick where a facility lacks input resources."
+              content="Ledger shows theoretical steady-state rates including research modifiers. Actual output pauses on any tick where a facility lacks input resources."
             />
           </div>
 
@@ -245,6 +238,7 @@ export function StatsPanel({ stats, tick, buildings = [], units = [] }: StatsPan
             {Object.values(ledger).map((item) => {
               const netRate = item.totalGained - item.totalSpent;
               const isExpanded = expandedResource === item.resource;
+              const resMeta = RESOURCE_METADATA[item.resource];
 
               let rateColor = 'text-slate-400';
               if (netRate > 0) rateColor = 'text-emerald-400';
@@ -264,8 +258,13 @@ export function StatsPanel({ stats, tick, buildings = [], units = [] }: StatsPan
                     <div className="flex items-center gap-2.5 min-w-0">
                       <ResourceIcon name={item.resource} size={16} />
                       <span className="font-display font-bold text-bone uppercase tracking-wider truncate">
-                        {RESOURCE_LABELS[item.resource]}
+                        {resMeta.label}
                       </span>
+                      {resMeta.dormant && (
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400 uppercase">
+                          Dormant
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-3 sm:gap-4 text-right shrink-0">
@@ -300,7 +299,7 @@ export function StatsPanel({ stats, tick, buildings = [], units = [] }: StatsPan
                           Production / Inflows
                         </h4>
                         {item.gains.length === 0 ? (
-                          <span className="text-slate-500 italic">Zero active producers</span>
+                          <span className="text-slate-400 italic">Zero active producers</span>
                         ) : (
                           item.gains.map((gain, idx) => (
                             <div key={idx} className="flex justify-between text-slate-300">
@@ -318,7 +317,7 @@ export function StatsPanel({ stats, tick, buildings = [], units = [] }: StatsPan
                           Consumption / Outflows
                         </h4>
                         {item.losses.length === 0 ? (
-                          <span className="text-slate-500 italic">Zero active consumers</span>
+                          <span className="text-slate-400 italic">Zero active consumers</span>
                         ) : (
                           item.losses.map((loss, idx) => (
                             <div key={idx} className="flex justify-between text-slate-300">
