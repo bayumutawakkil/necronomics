@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useId } from 'react';
+import React, { useId, useState } from 'react';
 import { InfoIcon } from '@/components/ui/Icons';
 
 interface TooltipProps {
@@ -12,7 +12,7 @@ interface TooltipProps {
 }
 
 /**
- * Lightweight CSS-driven tooltip that activates on hover and keyboard focus.
+ * Lightweight CSS-driven tooltip supporting hover, keyboard focus, and Escape dismissal.
  */
 export function Tooltip({
   content,
@@ -22,11 +22,9 @@ export function Tooltip({
   className = '',
 }: TooltipProps) {
   const tooltipId = useId();
+  const [dismissed, setDismissed] = useState(false);
 
-  const positionClass =
-    position === 'top'
-      ? 'bottom-full mb-2'
-      : 'top-full mt-2';
+  const positionClass = position === 'top' ? 'bottom-full mb-2' : 'top-full mt-2';
 
   const alignClass =
     align === 'left'
@@ -35,16 +33,30 @@ export function Tooltip({
         ? 'right-0'
         : 'left-1/2 -translate-x-1/2';
 
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLSpanElement>) => {
+    if (event.key === 'Escape') {
+      setDismissed(true);
+    }
+  };
+
   return (
     <span
       className={`relative inline-flex items-center group/tooltip ${className}`}
       aria-describedby={tooltipId}
+      onKeyDown={handleKeyDown}
+      onMouseLeave={() => setDismissed(false)}
+      onBlur={() => setDismissed(false)}
     >
       {children}
       <span
         id={tooltipId}
         role="tooltip"
-        className={`pointer-events-none absolute ${positionClass} ${alignClass} z-50 w-max max-w-[240px] rounded-lg border border-violet-400/30 bg-[#120f1d]/95 px-2.5 py-2 text-[11px] font-sans font-normal normal-case tracking-normal leading-snug text-slate-200 shadow-2xl backdrop-blur-md opacity-0 translate-y-1 transition-all duration-150 group-hover/tooltip:opacity-100 group-hover/tooltip:translate-y-0 group-focus-within/tooltip:opacity-100 group-focus-within/tooltip:translate-y-0`}
+        aria-hidden={dismissed}
+        className={`pointer-events-none absolute ${positionClass} ${alignClass} z-50 w-max max-w-[min(240px,calc(100vw-2rem))] rounded-lg border border-violet-400/30 bg-[#120f1d]/95 px-2.5 py-2 text-[11px] font-sans font-normal normal-case tracking-normal leading-snug text-slate-200 shadow-2xl backdrop-blur-md transition-all duration-150 ${
+          dismissed
+            ? 'opacity-0 translate-y-1'
+            : 'opacity-0 translate-y-1 group-hover/tooltip:opacity-100 group-hover/tooltip:translate-y-0 group-focus-within/tooltip:opacity-100 group-focus-within/tooltip:translate-y-0'
+        }`}
       >
         {content}
       </span>
