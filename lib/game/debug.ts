@@ -127,7 +127,14 @@ export function debugResourceFlow(
  */
 export function enableDebugMode(): void {
   if (typeof window !== 'undefined') {
-    (window as any).necroDebug = {
+    const debugWindow = window as Window & {
+      necroDebug?: {
+        building: typeof debugBuildingProduction;
+        allBuildings: typeof debugAllBuildings;
+        resourceFlow: typeof debugResourceFlow;
+      };
+    };
+    debugWindow.necroDebug = {
       building: debugBuildingProduction,
       allBuildings: debugAllBuildings,
       resourceFlow: debugResourceFlow,

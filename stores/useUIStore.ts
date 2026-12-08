@@ -29,7 +29,7 @@ interface UIStore extends UIState {
   clearNotifications: () => void;
 
   // Modals
-  openModal: (modalName: string, data?: Record<string, any>) => void;
+  openModal: (modalName: string, data?: Record<string, unknown>) => void;
   closeModal: () => void;
 
   // Selection

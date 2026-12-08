@@ -6,6 +6,7 @@
 
 import { useEffect, useRef } from 'react';
 import { useGameStore } from '@/stores/useGameStore';
+import { useResearchStore } from '@/stores/useResearchStore';
 import { GAME_CONFIG } from '@/lib/game/constants';
 import { calculateOfflineProgress } from '@/lib/game/calculations';
 import { enableDebugMode } from '@/lib/game/debug';
@@ -18,9 +19,12 @@ export function useGameLoop() {
   const processTick = useGameStore((state) => state.processTick);
   const tick = useGameStore((state) => state.tick);
   const lastSaved = useGameStore((state) => state.lastSaved);
-  const loadGame = useGameStore((state) => state.loadGame);
+  const initializedRef = useRef(false);
 
   useEffect(() => {
+    if (initializedRef.current) return;
+    initializedRef.current = true;
+
     // Enable debug mode in development
     if (process.env.NODE_ENV === 'development') {
       enableDebugMode();
@@ -36,15 +40,14 @@ export function useGameLoop() {
       }
       console.log('✅ Offline progress applied');
     }
-  }, []);
+  }, [lastSaved, processTick]);
 
   useEffect(() => {
     // Main game loop
     const interval = setInterval(() => {
       processTick();
-      
+
       // Also update research progress
-      const { useResearchStore } = require('@/stores/useResearchStore');
       useResearchStore.getState().updateResearchProgress(1); // 1 second
     }, GAME_CONFIG.TICK_INTERVAL);
 

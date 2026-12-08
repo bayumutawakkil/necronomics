@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import { persist } from 'zustand/middleware';
-import { ResearchState, ResearchProgress } from '@/types/research';
+import { ResearchState } from '@/types/research';
 import { RESEARCHES } from '@/lib/game/researches';
 
 interface ResearchStore extends ResearchState {

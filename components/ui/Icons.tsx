@@ -414,7 +414,7 @@ export function ResearchIcon({ name, size = 24, className = '' }: { name: string
     case '👻': // spectral_mastery
       return <GhostIcon size={size} className={`text-violet-400 ${className}`} />;
     case '⚰️': // efficient_harvesting
-      return <MorgueIcon size={size} className={`text-amber-250 ${className}`} />;
+      return <MorgueIcon size={size} className={`text-amber-200 ${className}`} />;
     case '⚙️': // industrial_processing
       return <BoneMillIcon size={size} className={`text-orange-400 ${className}`} />;
     case '🏭': // mass_production

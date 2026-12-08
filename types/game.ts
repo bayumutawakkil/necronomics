@@ -31,9 +31,7 @@ export interface Resources {
   ritual_energy: number;
 }
 
-export interface ResourceRates extends Record<string, number> {
-  // Rates per second for each resource
-}
+export type ResourceRates = Record<string, number>;
 
 // ============ UNITS ============
 export interface Unit {
@@ -115,7 +113,7 @@ export interface GameEvent {
   save_id: string;
   event_type: EventType;
   severity: EventSeverity;
-  payload: Record<string, any>;
+  payload: Record<string, unknown>;
   created_at: number;
 }
 
@@ -139,7 +137,7 @@ export interface UIState {
 
   // Modals
   activeModal: string | null;
-  modalData: Record<string, any>;
+  modalData: Record<string, unknown>;
 
   // Selection
   selectedUnitId: string | null;

@@ -3,27 +3,44 @@
 import { useUIStore, selectNotifications } from '@/stores/useUIStore';
 import { InfoIcon, WarningIcon, DangerIcon } from '@/components/ui/Icons';
 
-const SEVERITY_STYLES: Record<string, { bg: string; border: string; icon: React.ReactNode; text: string; shadow: string }> = {
-  info: { 
-    bg: 'bg-slate-950/75', 
-    border: 'border-blue-500/30', 
-    icon: <InfoIcon size={18} className="text-blue-400" />, 
-    text: 'text-blue-300', 
-    shadow: 'shadow-[0_0_15px_rgba(59,130,246,0.15)]' 
+const SEVERITY_STYLES: Record<
+  string,
+  {
+    bg: string;
+    border: string;
+    accentBar: string;
+    timerBar: string;
+    icon: React.ReactNode;
+    text: string;
+    shadow: string;
+  }
+> = {
+  info: {
+    bg: 'bg-[#0e0c18]/95',
+    border: 'border-violet-500/35',
+    accentBar: 'bg-violet-500',
+    timerBar: 'bg-violet-400/70',
+    icon: <InfoIcon size={17} className="text-violet-300" />,
+    text: 'text-slate-100',
+    shadow: 'shadow-[0_10px_28px_-8px_rgba(147,83,255,0.3)]',
   },
-  warning: { 
-    bg: 'bg-slate-950/75', 
-    border: 'border-amber-500/45', 
-    icon: <WarningIcon size={18} className="text-amber-400" />, 
-    text: 'text-amber-300', 
-    shadow: 'shadow-[0_0_15px_rgba(245,158,11,0.15)]' 
+  warning: {
+    bg: 'bg-[#131018]/95',
+    border: 'border-amber-500/45',
+    accentBar: 'bg-amber-400',
+    timerBar: 'bg-amber-400/75',
+    icon: <WarningIcon size={17} className="text-amber-400" />,
+    text: 'text-amber-100',
+    shadow: 'shadow-[0_10px_28px_-8px_rgba(245,158,11,0.28)]',
   },
-  crisis: { 
-    bg: 'bg-slate-950/75', 
-    border: 'border-rose-500/45', 
-    icon: <DangerIcon size={18} className="text-rose-400" />, 
-    text: 'text-rose-300', 
-    shadow: 'shadow-[0_0_15px_rgba(239,68,68,0.2)]' 
+  crisis: {
+    bg: 'bg-[#170c12]/95',
+    border: 'border-rose-500/55',
+    accentBar: 'bg-rose-500',
+    timerBar: 'bg-rose-400/80',
+    icon: <DangerIcon size={17} className="text-rose-400" />,
+    text: 'text-rose-100',
+    shadow: 'shadow-[0_10px_28px_-8px_rgba(244,63,94,0.32)]',
   },
 };
 
@@ -32,25 +49,35 @@ export function Toast() {
   const removeNotification = useUIStore((s) => s.removeNotification);
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-3 max-w-[340px] pointer-events-none">
+    <div
+      className="fixed bottom-12 sm:bottom-14 right-4 left-4 sm:left-auto z-50 flex flex-col gap-2.5 sm:w-[340px] pointer-events-none"
+      aria-live="polite"
+    >
       {notifications.map((notif) => {
         const style = SEVERITY_STYLES[notif.severity] ?? SEVERITY_STYLES.info;
         return (
           <div
             key={notif.id}
-            className={`flex items-start gap-3.5 p-4 border rounded-xl backdrop-blur-md pointer-events-auto animate-fade-in-up transition-all duration-300 hover:scale-[1.01] ${style.bg} ${style.border} ${style.text} ${style.shadow}`}
+            className={`relative overflow-hidden flex items-start gap-3 px-3.5 py-3 border rounded-xl backdrop-blur-xl pointer-events-auto animate-fade-in-up transition-all duration-200 ${style.bg} ${style.border} ${style.text} ${style.shadow}`}
             role="alert"
-            aria-live="polite"
           >
-            <span className="mt-0.5 filter drop-shadow-[0_0_4px_rgba(255,255,255,0.1)]">{style.icon}</span>
-            <span className="flex-1 text-sm leading-relaxed font-body">{notif.message}</span>
+            <span className={`absolute left-0 top-0 bottom-0 w-1 ${style.accentBar}`} aria-hidden="true" />
+            <span className="mt-0.5 ml-1 shrink-0">{style.icon}</span>
+            <span className="flex-1 text-xs sm:text-sm leading-snug font-sans">{notif.message}</span>
             <button
-              className="opacity-40 hover:opacity-100 text-lg leading-none px-1 transition-opacity duration-200 cursor-pointer"
-              onClick={(e) => { e.stopPropagation(); removeNotification(notif.id); }}
+              type="button"
+              className="text-slate-400 hover:text-slate-100 text-base leading-none px-1 py-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 transition-colors cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                removeNotification(notif.id);
+              }}
               aria-label="Dismiss notification"
             >
               ×
             </button>
+            <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-slate-800/60" aria-hidden="true">
+              <div className={`h-full ${style.timerBar} animate-toast-timer`} />
+            </div>
           </div>
         );
       })}

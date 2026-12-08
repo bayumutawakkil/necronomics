@@ -164,13 +164,14 @@ export function calculateTotalResourceRates(
  */
 export function calculateResourceGeneration(
   units: Unit[],
-  baseRates: Partial<Resources>
+  _baseRates: Partial<Resources>
 ): Partial<Resources> {
   const result: Partial<Resources> = {};
+  void _baseRates;
 
   // Calculate from units (simplified)
   units.forEach((unit) => {
-    const stats = UNIT_STATS[unit.type];
+    void UNIT_STATS[unit.type];
     // Each unit generates some resources based on type and efficiency
     // This is a placeholder - actual values depend on game balance
   });
@@ -342,7 +343,7 @@ export function calculateResourceFlowBreakdown(
   buildings: Building[],
   units: Unit[]
 ): Record<keyof Resources, ResourceFlowItem> {
-  const result: any = {};
+  const result = {} as Record<keyof Resources, ResourceFlowItem>;
   const resourcesList: (keyof Resources)[] = [
     'corpse', 'bone', 'flesh', 'soul_residue', 'necrotic_cement', 
     'biomatter_fuel', 'magic_battery', 'ritual_energy'
@@ -395,9 +396,10 @@ export function calculateResourceFlowBreakdown(
     // Production (gains)
     Object.entries(firstB.production_rate).forEach(([res, rate]) => {
       if (rate && rate > 0) {
+        const key = res as keyof Resources;
         const amount = rate * totalEfficiency;
-        result[res].totalGained += amount;
-        result[res].gains.push({
+        result[key].totalGained += amount;
+        result[key].gains.push({
           source: `${bName} (${count}x)`,
           rate: amount
         });
@@ -407,9 +409,10 @@ export function calculateResourceFlowBreakdown(
     // Consumption (losses)
     Object.entries(firstB.maintenance_cost).forEach(([res, cost]) => {
       if (cost && cost > 0) {
+        const key = res as keyof Resources;
         const amount = cost * maintenanceMultiplier;
-        result[res].totalSpent += amount;
-        result[res].losses.push({
+        result[key].totalSpent += amount;
+        result[key].losses.push({
           sink: `${bName} Input (${count}x)`,
           rate: amount
         });
@@ -443,9 +446,10 @@ export function calculateResourceFlowBreakdown(
     const label = unitTypeLabels[uType] || uType;
     const maint = defaultUnitMaintenance[uType] || {};
     Object.entries(maint).forEach(([res, cost]) => {
+      const key = res as keyof Resources;
       const amount = cost * count;
-      result[res].totalSpent += amount;
-      result[res].losses.push({
+      result[key].totalSpent += amount;
+      result[key].losses.push({
         sink: `${label} Maintenance (${count}x)`,
         rate: amount
       });

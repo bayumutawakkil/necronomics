@@ -1,45 +1,54 @@
-@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700;900&family=Crimson+Pro:ital,wght@0,300;0,400;1,300;1,400;1,700&display=swap');
 @import "tailwindcss";
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --color-charcoal: #2D2D2D;
-  --color-charcoal-light: #3E3E3E;
-  --color-charcoal-dark: #1C1C1C;
-  --color-bone: #d6cfbc;
-  --color-bone-dark: #8b836f;
-  --color-blood: #8A0707;
-  --color-blood-light: #C73B3B;
-  --color-blood-dark: #5C0000;
-  --color-soul: #8b5cf6;
+
+  /* Obsidian Crypt Surface Ramp */
+  --color-crypt-950: #07060c;
+  --color-crypt-900: #0d0b14;
+  --color-crypt-850: #141120;
+  --color-crypt-800: #1c172d;
+
+  --color-charcoal: #262235;
+  --color-charcoal-light: #353049;
+  --color-charcoal-dark: #151220;
+
+  /* Necromancy Accents */
+  --color-bone: #e5dec9;
+  --color-bone-dark: #9f9682;
+  --color-blood: #dc2626;
+  --color-blood-light: #f87171;
+  --color-blood-dark: #7f1d1d;
+  --color-soul: #9353ff;
   --color-soul-light: #c4b5fd;
   --color-soul-dark: #5b21b6;
-  --color-moss: #22C55E;
-  --color-moss-light: #4ADE80;
-  --color-moss-dark: #16A34A;
-  --color-rot: #4a3728;
-  --color-rot-light: #6b5240;
-  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto;
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Consolas, "Liberation Mono", Menlo, monospace;
+  --color-moss: #22c55e;
+  --color-moss-light: #4ade80;
+  --color-moss-dark: #15803d;
+  --color-rot: #5c4330;
+  --color-rot-light: #856349;
+
+  /* Typography */
+  --font-sans: var(--font-sans-ui), ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: var(--font-mono-ui), ui-monospace, SFMono-Regular, "SF Mono", Consolas, monospace;
+  --font-display: var(--font-cinzel), Georgia, serif;
+  --font-lore: var(--font-crimson), Georgia, serif;
 }
 
 :root {
-  --background: #06040a;
-  --foreground: #e2e8f0;
-  
-  --font-display: 'Cinzel', serif;
-  --font-body: 'Crimson Pro', serif;
-  
-  --scrollbar-track: #06040a;
-  --scrollbar-thumb: rgba(139, 92, 246, 0.25);
-  --scrollbar-thumb-hover: rgba(139, 92, 246, 0.5);
+  --background: #07060c;
+  --foreground: #e6e4ef;
+
+  --scrollbar-track: #07060c;
+  --scrollbar-thumb: rgba(147, 83, 255, 0.28);
+  --scrollbar-thumb-hover: rgba(147, 83, 255, 0.55);
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-body);
+  font-family: var(--font-sans);
   overflow-x: hidden;
 }
 
@@ -66,8 +75,9 @@ body {
   pointer-events: none;
   z-index: 0;
   background:
-    radial-gradient(ellipse 70% 50% at 20% 10%, rgba(139, 92, 246, 0.07) 0%, transparent 70%),
-    radial-gradient(ellipse 50% 40% at 85% 85%, rgba(16, 185, 129, 0.04) 0%, transparent 70%);
+    radial-gradient(ellipse 75% 55% at 18% 8%, rgba(147, 83, 255, 0.09) 0%, transparent 68%),
+    radial-gradient(ellipse 55% 45% at 85% 88%, rgba(34, 197, 94, 0.05) 0%, transparent 70%),
+    radial-gradient(ellipse 40% 35% at 50% 40%, rgba(220, 38, 38, 0.03) 0%, transparent 75%);
 }
 
 .necro-bg-vignette {
@@ -75,23 +85,45 @@ body {
   inset: 0;
   pointer-events: none;
   z-index: 0;
-  background: radial-gradient(ellipse 100% 100% at 50% 50%, transparent 45%, rgba(2, 1, 4, 0.85) 100%);
+  background: radial-gradient(ellipse 100% 100% at 50% 50%, transparent 48%, rgba(3, 2, 6, 0.88) 100%);
+}
+
+/* Shared crypt surface */
+.crypt-panel {
+  background: linear-gradient(180deg, rgba(16, 13, 26, 0.88) 0%, rgba(10, 8, 17, 0.92) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 /* Custom Animations */
 @keyframes fogDrift {
-  0% { transform: scale(1) translateY(0); opacity: 0.6; }
-  100% { transform: scale(1.06) translateY(-15px); opacity: 0.9; }
+  0% { transform: scale(1) translateY(0); opacity: 0.65; }
+  100% { transform: scale(1.05) translateY(-12px); opacity: 0.92; }
 }
 
 @keyframes skullPulse {
-  0%, 100% { filter: drop-shadow(0 0 4px rgba(139, 92, 246, 0.3)); }
-  50% { filter: drop-shadow(0 0 12px rgba(139, 92, 246, 0.7)); }
+  0%, 100% { filter: drop-shadow(0 0 4px rgba(147, 83, 255, 0.35)); }
+  50% { filter: drop-shadow(0 0 12px rgba(147, 83, 255, 0.75)); }
 }
 
 @keyframes heartbeatGlow {
-  0%, 100% { transform: scale(1); opacity: 0.8; filter: drop-shadow(0 0 2px rgba(139, 92, 246, 0.2)); }
-  50% { transform: scale(1.05); opacity: 1; filter: drop-shadow(0 0 10px rgba(139, 92, 246, 0.6)); }
+  0%, 100% { transform: scale(1); opacity: 0.85; filter: drop-shadow(0 0 2px rgba(147, 83, 255, 0.25)); }
+  50% { transform: scale(1.04); opacity: 1; filter: drop-shadow(0 0 10px rgba(147, 83, 255, 0.65)); }
+}
+
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes progressShimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(200%); }
+}
+
+@keyframes toastTimer {
+  from { width: 100%; }
+  to { width: 0%; }
 }
 
 .animate-fog-drift {
@@ -106,20 +138,39 @@ body {
   animation: heartbeatGlow 2s ease-in-out infinite;
 }
 
-.font-display {
-  font-family: var(--font-display), serif;
-}
-
-.font-body {
-  font-family: var(--font-body), serif;
-}
-
-/* Custom fade animations */
-@keyframes fadeInUp {
-  from { opacity: 0; transform: translateY(12px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
 .animate-fade-in-up {
-  animation: fadeInUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: fadeInUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-progress-shimmer {
+  animation: progressShimmer 2.2s ease-in-out infinite;
+}
+
+.animate-toast-timer {
+  animation: toastTimer 5s linear forwards;
+}
+
+/* Typography & Numeric Discipline */
+.font-display {
+  font-family: var(--font-cinzel), Georgia, serif;
+}
+
+.font-lore {
+  font-family: var(--font-crimson), Georgia, serif;
+}
+
+.font-mono,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fog-drift,
+  .animate-skull-pulse,
+  .animate-heartbeat-glow,
+  .animate-progress-shimmer,
+  .animate-pulse,
+  .animate-ping {
+    animation: none !important;
+  }
 }
