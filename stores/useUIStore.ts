@@ -2,7 +2,9 @@
 
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
-import { UIState, EventSeverity } from '@/types/game';
+import { v4 as uuidv4 } from 'uuid';
+import { GAME_CONFIG } from '@/lib/game/constants';
+import type { EventSeverity, UIState } from '@/types/game';
 
 const INITIAL_UI_STATE: UIState = {
   panelVisibility: {
@@ -18,21 +20,27 @@ const INITIAL_UI_STATE: UIState = {
   selectedBuildingId: null,
 };
 
+const notificationTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function clearNotificationTimer(id: string): void {
+  const handle = notificationTimers.get(id);
+  if (handle) {
+    clearTimeout(handle);
+    notificationTimers.delete(id);
+  }
+}
+
 interface UIStore extends UIState {
-  // Panel management
   togglePanel: (panel: keyof UIState['panelVisibility']) => void;
   setPanelVisibility: (panel: keyof UIState['panelVisibility'], visible: boolean) => void;
 
-  // Notifications
   addNotification: (message: string, severity?: EventSeverity) => void;
   removeNotification: (id: string) => void;
   clearNotifications: () => void;
 
-  // Modals
   openModal: (modalName: string, data?: Record<string, unknown>) => void;
   closeModal: () => void;
 
-  // Selection
   selectUnit: (unitId: string | null) => void;
   selectBuilding: (buildingId: string | null) => void;
 }
@@ -41,7 +49,6 @@ export const useUIStore = create<UIStore>()(
   immer((set) => ({
     ...INITIAL_UI_STATE,
 
-    // Panel management
     togglePanel: (panel) =>
       set((state) => {
         state.panelVisibility[panel] = !state.panelVisibility[panel];
@@ -52,10 +59,11 @@ export const useUIStore = create<UIStore>()(
         state.panelVisibility[panel] = visible;
       }),
 
-    // Notifications
-    addNotification: (message, severity = 'info') =>
+    addNotification: (message, severity = 'info') => {
+      const id = `notif-${uuidv4()}`;
+      const droppedIds: string[] = [];
+
       set((state) => {
-        const id = `notif-${Date.now()}-${Math.random()}`;
         state.notifications.push({
           id,
           message,
@@ -63,30 +71,45 @@ export const useUIStore = create<UIStore>()(
           timestamp: Date.now(),
         });
 
-        // Auto-remove after 5 seconds
-        setTimeout(() => {
-          useUIStore.setState((s) => ({
-            notifications: s.notifications.filter((n) => n.id !== id),
-          }));
-        }, 5000);
-
-        // Limit to 5 notifications
         if (state.notifications.length > 5) {
+          const overflow = state.notifications.length - 5;
+          for (let i = 0; i < overflow; i++) {
+            droppedIds.push(state.notifications[i].id);
+          }
           state.notifications = state.notifications.slice(-5);
         }
-      }),
+      });
 
-    removeNotification: (id) =>
+      for (const droppedId of droppedIds) {
+        clearNotificationTimer(droppedId);
+      }
+
+      const timer = setTimeout(() => {
+        notificationTimers.delete(id);
+        useUIStore.setState((draft) => {
+          draft.notifications = draft.notifications.filter((n) => n.id !== id);
+        });
+      }, GAME_CONFIG.NOTIFICATION_TIMEOUT);
+
+      notificationTimers.set(id, timer);
+    },
+
+    removeNotification: (id) => {
+      clearNotificationTimer(id);
       set((state) => {
         state.notifications = state.notifications.filter((n) => n.id !== id);
-      }),
+      });
+    },
 
-    clearNotifications: () =>
+    clearNotifications: () => {
+      for (const id of notificationTimers.keys()) {
+        clearNotificationTimer(id);
+      }
       set((state) => {
         state.notifications = [];
-      }),
+      });
+    },
 
-    // Modals
     openModal: (modalName, data = {}) =>
       set((state) => {
         state.activeModal = modalName;
@@ -99,7 +122,6 @@ export const useUIStore = create<UIStore>()(
         state.modalData = {};
       }),
 
-    // Selection
     selectUnit: (unitId) =>
       set((state) => {
         state.selectedUnitId = unitId;
@@ -109,10 +131,9 @@ export const useUIStore = create<UIStore>()(
       set((state) => {
         state.selectedBuildingId = buildingId;
       }),
-  }))
+  })),
 );
 
-// Selectors
 export const selectNotifications = (state: UIStore) => state.notifications;
 export const selectPanelVisibility = (state: UIStore) => state.panelVisibility;
 export const selectActiveModal = (state: UIStore) => state.activeModal;

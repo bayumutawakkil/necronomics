@@ -8,16 +8,13 @@ import { UnitCard } from '@/components/ui/UnitCard';
 import { ResourceRatesPanel } from '@/components/ui/ResourceRatesPanel';
 import { StatsPanel } from '@/components/ui/StatsPanel';
 import { InfoHint } from '@/components/ui/Tooltip';
-import { useGameStore } from '@/stores/useGameStore';
+import { useGameStore, selectTick } from '@/stores/useGameStore';
 import { useResearchStore } from '@/stores/useResearchStore';
 import { useUIStore } from '@/stores/useUIStore';
-import { useGameLoop } from '@/lib/hooks/useGameLoop';
 import { UNIT_STATS, BUILDING_STATS, GAME_CONFIG, UNIT_COST_SCALING } from '@/lib/game/constants';
 import {
   calculateUnitCost,
-  getMaxUnitsPerBuilding,
 } from '@/lib/game/calculations';
-import { createBuildingEntity, createUnitEntity } from '@/lib/game/actions';
 import { Resources, Building, BuildingType, UnitType } from '@/types/game';
 import {
   CorpseIcon,
@@ -102,7 +99,7 @@ const FACILITY_CONFIGS: FacilityBuildConfig[] = [
 ];
 
 export default function GamePage() {
-  const { tick } = useGameLoop();
+  const tick = useGameStore(selectTick);
   const stats = useGameStore((s) => s.stats);
   const units = useGameStore((s) => s.units);
   const buildings = useGameStore((s) => s.buildings);
@@ -110,13 +107,13 @@ export default function GamePage() {
   const resourceRates = useGameStore((s) => s.resourceRates);
   const unitCurrentCounts = useGameStore((s) => s.unitCurrentCounts);
   const completedResearches = useResearchStore((s) => s.completedResearches);
-  const addResource = useGameStore((s) => s.addResource);
-  const removeResource = useGameStore((s) => s.removeResource);
-  const addUnit = useGameStore((s) => s.addUnit);
-  const addBuilding = useGameStore((s) => s.addBuilding);
+  const harvestCorpse = useGameStore((s) => s.harvestCorpse);
+  const butcherCorpse = useGameStore((s) => s.butcherCorpse);
+  const raiseUnitAction = useGameStore((s) => s.raiseUnit);
+  const buildFacilityAction = useGameStore((s) => s.buildFacility);
   const upgradeBuilding = useGameStore((s) => s.upgradeBuilding);
-  const assignUnitToBuilding = useGameStore((s) => s.assignUnitToBuilding);
-  const unassignUnit = useGameStore((s) => s.unassignUnit);
+  const assignPreferredWorker = useGameStore((s) => s.assignPreferredWorker);
+  const unassignWorkerFromBuildingType = useGameStore((s) => s.unassignWorkerFromBuildingType);
   const addNotification = useUIStore((s) => s.addNotification);
 
   const [lastAction, setLastAction] = useState<string | null>(null);
@@ -143,154 +140,52 @@ export default function GamePage() {
 
   /* ── action handlers ── */
   const handleHarvestCorpse = () => {
-    addResource('corpse', 1);
-    addNotification('Harvested 1 corpse!', 'info');
-    pulse('CORPSE HARVESTED');
+    const res = harvestCorpse();
+    addNotification(res.message, res.success ? 'info' : 'warning');
+    if (res.success) pulse('CORPSE HARVESTED');
   };
 
   const handleButcherCorpse = () => {
-    if (resources.corpse < 5) {
-      addNotification('Need 5 corpses!', 'warning');
-      return;
-    }
-    removeResource('corpse', 5);
-    addResource('bone', 8);
-    addResource('flesh', 4);
-    useGameStore.setState((s) => ({
-      stats: { ...s.stats, totalCorpsesProcessed: s.stats.totalCorpsesProcessed + 5 },
-    }));
-    addNotification('Butchered: 5 corpses -> 8 bone + 4 flesh', 'info');
-    pulse('BUTCHERED');
+    const res = butcherCorpse();
+    addNotification(res.message, res.success ? 'info' : 'warning');
+    if (res.success) pulse('BUTCHERED');
   };
 
-  const raiseUnit = (
-    type: UnitType,
-    corpsesProcessedDelta: number,
-    verb: string,
-    targetFacilityLabel: string,
-    unlockCheck?: { unlocked: boolean; message: string },
-  ) => {
-    if (unlockCheck && !unlockCheck.unlocked) {
-      addNotification(unlockCheck.message, 'warning');
-      return;
+  const raiseUnit = (type: UnitType, verb: string) => {
+    const res = raiseUnitAction(type);
+    addNotification(res.message, res.success ? 'info' : 'warning');
+    if (res.success) {
+      pulse(`${type.toUpperCase()} ${verb.toUpperCase()}`);
     }
-
-    const cost = calculateUnitCost(
-      UNIT_STATS[type].baseCost,
-      unitCurrentCounts[type],
-      UNIT_COST_SCALING,
-      completedResearches,
-      type,
-    );
-    const canAfford = Object.entries(cost).every(
-      ([res, amt]) => resources[res as keyof Resources] >= (amt || 0),
-    );
-
-    if (!canAfford) {
-      const costStr = Object.entries(cost)
-        .map(([res, amt]) => `${amt} ${res}`)
-        .join(' + ');
-      addNotification(`Need: ${costStr}`, 'warning');
-      return;
-    }
-
-    Object.entries(cost).forEach(([res, amt]) => {
-      if (amt) removeResource(res as keyof Resources, amt);
-    });
-
-    if (corpsesProcessedDelta > 0) {
-      useGameStore.setState((s) => ({
-        stats: {
-          ...s.stats,
-          totalCorpsesProcessed: s.stats.totalCorpsesProcessed + corpsesProcessedDelta,
-        },
-      }));
-    }
-
-    addUnit(createUnitEntity(type, completedResearches));
-    const unitLabel = type.charAt(0).toUpperCase() + type.slice(1);
-    addNotification(`${unitLabel} ${verb}! Assign to ${targetFacilityLabel}.`, 'info');
-    pulse(`${type.toUpperCase()} ${verb.toUpperCase()}`);
   };
 
-  const handleRaiseSkeleton = () =>
-    raiseUnit('skeleton', 1, 'raised', 'Morgue or Graveyard');
-
-  const handleRaiseZombie = () =>
-    raiseUnit('zombie', 2, 'raised', 'Bone Mill', {
-      unlocked: canRaiseZombie,
-      message: `Unlock at ${GAME_CONFIG.UNLOCK_ZOMBIE} corpses (${stats.totalCorpsesProcessed}/${GAME_CONFIG.UNLOCK_ZOMBIE})`,
-    });
-
-  const handleRaiseGhoul = () =>
-    raiseUnit('ghoul', 3, 'raised', 'Decay Pit');
-
-  const handleRaiseGhost = () =>
-    raiseUnit('ghost', 0, 'summoned', 'Necro Factory', {
-      unlocked: canRaiseGhost,
-      message: `Unlock at ${GAME_CONFIG.UNLOCK_GHOST} buildings (${stats.totalBuildingsBuilt}/${GAME_CONFIG.UNLOCK_GHOST})`,
-    });
-
-  const handleRaiseVampire = () =>
-    raiseUnit('vampire', 0, 'turned', 'Ritual Chamber', {
-      unlocked: canRaiseVampire,
-      message: `Unlock at ${GAME_CONFIG.UNLOCK_VAMPIRE} buildings (${stats.totalBuildingsBuilt}/${GAME_CONFIG.UNLOCK_VAMPIRE})`,
-    });
+  const handleRaiseSkeleton = () => raiseUnit('skeleton', 'raised');
+  const handleRaiseZombie = () => raiseUnit('zombie', 'raised');
+  const handleRaiseGhoul = () => raiseUnit('ghoul', 'raised');
+  const handleRaiseGhost = () => raiseUnit('ghost', 'summoned');
+  const handleRaiseVampire = () => raiseUnit('vampire', 'turned');
 
   /* ── construction handlers ── */
   const handleBuildFacility = (type: BuildingType) => {
-    const bStats = BUILDING_STATS[type];
-    const cost = bStats.cost;
-    if (resources.bone < cost) {
-      addNotification(`Need: ${cost} bone`, 'warning');
-      return;
+    const res = buildFacilityAction(type);
+    addNotification(res.message, res.success ? 'info' : 'warning');
+    if (res.success) {
+      const meta = FACILITY_CONFIGS.find((f) => f.type === type);
+      pulse(`${(meta?.label ?? type).toUpperCase()} BUILT`);
     }
-    removeResource('bone', cost);
-    addBuilding(createBuildingEntity(type));
-
-    const meta = FACILITY_CONFIGS.find((f) => f.type === type);
-    addNotification(`${meta?.label ?? type} built! Assign ${meta?.workerLabel.toLowerCase()}.`, 'info');
-    pulse(`${(meta?.label ?? type).toUpperCase()} BUILT`);
   };
 
   /* ── assignment ── */
   const handleAssignToBuildingType = (buildingType: string) => {
-    const bStats = BUILDING_STATS[buildingType as keyof typeof BUILDING_STATS];
-    const preferredUnitType = bStats?.preferredUnit;
-    if (!preferredUnitType) return;
-
-    const idleUnit = units.find((u) => u.type === preferredUnitType && !u.assignedTo);
-    if (!idleUnit) {
-      addNotification(`No idle ${preferredUnitType}s available!`, 'warning');
-      return;
-    }
-
-    const availableBuilding = buildings.find(
-      (b) =>
-        b.type === buildingType &&
-        b.assignedUnits.length < getMaxUnitsPerBuilding(completedResearches),
-    );
-
-    if (!availableBuilding) {
-      addNotification(`No available slots in ${buildingType.replace(/_/g, ' ')}!`, 'warning');
-      return;
-    }
-
-    assignUnitToBuilding(idleUnit.id, availableBuilding.id);
-    const label = preferredUnitType.charAt(0).toUpperCase() + preferredUnitType.slice(1);
-    addNotification(`${label} assigned to ${buildingType.replace(/_/g, ' ')}`, 'info');
+    const res = assignPreferredWorker(buildingType as BuildingType);
+    addNotification(res.message, res.success ? 'info' : 'warning');
   };
 
   const handleUnassignFromBuildingType = (buildingType: string) => {
-    const assignedUnit = units.find((u) => {
-      if (!u.assignedTo) return false;
-      const b = buildings.find((bld) => bld.id === u.assignedTo);
-      return b?.type === buildingType;
-    });
-
-    if (!assignedUnit) return;
-    unassignUnit(assignedUnit.id);
-    addNotification('Unit unassigned.', 'info');
+    const res = unassignWorkerFromBuildingType(buildingType as BuildingType);
+    if (res.success) {
+      addNotification(res.message, 'info');
+    }
   };
 
   const handleUpgradeBuilding = (buildingId: string) => {

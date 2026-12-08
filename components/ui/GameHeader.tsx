@@ -8,6 +8,12 @@ import { useGameStore } from '@/stores/useGameStore';
 import { useResearchStore } from '@/stores/useResearchStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { RESEARCHES } from '@/lib/game/researches';
+import {
+  backupColonyToCloud,
+  isCloudSaveAvailable,
+  isValidSaveId,
+  restoreColonyFromCloud,
+} from '@/lib/services/cloudSave';
 import { Resources, GamePhase } from '@/types/game';
 import { ResourceCard } from '@/components/ui/ResourceCard';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -18,9 +24,6 @@ import {
   LabIcon,
   StructuresIcon,
 } from '@/components/ui/Icons';
-
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const CORE_RESOURCES: (keyof Resources)[] = [
   'corpse',
@@ -147,9 +150,17 @@ export function GameHeader({ subtitle = 'The Dead Economy' }: GameHeaderProps) {
     };
   }, [cloudOpen]);
 
-  // TODO(security): Migrate anonymous Save ID sharing to authenticated Supabase Auth HttpOnly cookie sessions with Row-Level Security.
   const handleCloudSave = useCallback(
     async (showNotification = true) => {
+      if (!isCloudSaveAvailable()) {
+        setSyncStatus('error');
+        setSyncError('Cloud save is not configured.');
+        if (showNotification) {
+          addNotification('Cloud save is disabled (missing Supabase config).', 'warning');
+        }
+        return;
+      }
+
       let activeSaveId = useGameStore.getState().saveId;
       if (!activeSaveId) {
         activeSaveId = uuidv4();
@@ -159,38 +170,11 @@ export function GameHeader({ subtitle = 'The Dead Economy' }: GameHeaderProps) {
       setSyncStatus('syncing');
       try {
         const gameState = useGameStore.getState().getSaveData();
-        const { supabase } = await import('@/lib/supabase');
-
-        const { data: existing, error: checkError } = await supabase
-          .from('saves')
-          .select('id')
-          .eq('id', activeSaveId)
-          .maybeSingle();
-
-        if (checkError) throw checkError;
-
-        let dbError;
-        if (existing) {
-          const { error } = await supabase
-            .from('saves')
-            .update({
-              state: gameState,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', activeSaveId);
-          dbError = error;
-        } else {
-          const { error } = await supabase
-            .from('saves')
-            .insert({
-              id: activeSaveId,
-              state: gameState,
-              updated_at: new Date().toISOString(),
-            });
-          dbError = error;
-        }
-
-        if (dbError) throw dbError;
+        const rState = useResearchStore.getState();
+        await backupColonyToCloud(activeSaveId, gameState, {
+          completedResearches: rState.completedResearches,
+          currentResearch: rState.currentResearch,
+        });
 
         setSyncStatus('synced');
         setSyncError(null);
@@ -211,7 +195,7 @@ export function GameHeader({ subtitle = 'The Dead Economy' }: GameHeaderProps) {
 
   // Hook auto-sync with the game loop's 60-tick save frequency
   useEffect(() => {
-    if (saveId && lastSaved > 0) {
+    if (saveId && lastSaved > 0 && isCloudSaveAvailable()) {
       const timer = setTimeout(() => {
         void handleCloudSave(false);
       }, 0);
@@ -221,7 +205,7 @@ export function GameHeader({ subtitle = 'The Dead Economy' }: GameHeaderProps) {
 
   const handleCloudLoad = async (targetId: string) => {
     const trimmed = targetId.trim();
-    if (!UUID_REGEX.test(trimmed)) {
+    if (!isValidSaveId(trimmed)) {
       addNotification('Enter a valid UUID Save ID.', 'warning');
       setSyncError('Invalid Save ID format (expected UUID).');
       return;
@@ -229,22 +213,17 @@ export function GameHeader({ subtitle = 'The Dead Economy' }: GameHeaderProps) {
 
     setSyncStatus('syncing');
     try {
-      const { supabase } = await import('@/lib/supabase');
-      const { data, error } = await supabase
-        .from('saves')
-        .select('state')
-        .eq('id', trimmed)
-        .maybeSingle();
-
-      if (error) throw error;
-
-      if (!data) {
+      const restored = await restoreColonyFromCloud(trimmed);
+      if (!restored) {
         addNotification('Save ID not found.', 'warning');
         setSyncStatus('error');
         return;
       }
 
-      useGameStore.getState().loadGame(data.state);
+      useGameStore.getState().loadGame(restored.game);
+      if (restored.research) {
+        useResearchStore.getState().loadResearch(restored.research);
+      }
       setSyncStatus('synced');
       setSyncError(null);
       addNotification('Colony restored from cloud!', 'info');

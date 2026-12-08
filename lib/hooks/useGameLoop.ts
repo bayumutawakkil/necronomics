@@ -1,88 +1,89 @@
-/**
- * Custom hooks for game interactions
- */
-
 'use client';
 
 import { useEffect, useRef } from 'react';
 import { useGameStore } from '@/stores/useGameStore';
 import { useResearchStore } from '@/stores/useResearchStore';
+import { useUIStore } from '@/stores/useUIStore';
 import { GAME_CONFIG } from '@/lib/game/constants';
-import { calculateOfflineProgress } from '@/lib/game/calculations';
+import { RESEARCHES } from '@/lib/game/researches';
+import { formatDuration } from '@/lib/game/formatters';
 import { enableDebugMode } from '@/lib/game/debug';
 
 /**
- * Main game loop hook
- * Processes ticks and handles offline progress
+ * Global simulation loop hook.
+ * Mounted once at root layout level so route changes never restart ticks or offline calculations.
  */
-export function useGameLoop() {
-  const processTick = useGameStore((state) => state.processTick);
-  const tick = useGameStore((state) => state.tick);
-  const lastSaved = useGameStore((state) => state.lastSaved);
-  const initializedRef = useRef(false);
+export function useGameLoop(): void {
+  const offlineProcessedRef = useRef(false);
 
+  // Run batch offline progress once after both persisted stores have hydrated.
   useEffect(() => {
-    if (initializedRef.current) return;
-    initializedRef.current = true;
-
-    // Enable debug mode in development
-    if (process.env.NODE_ENV === 'development') {
-      enableDebugMode();
-    }
-
-    // Calculate offline progress on mount
-    const offlineTicks = calculateOfflineProgress(lastSaved, GAME_CONFIG.OFFLINE_PROGRESS_CAP);
-    if (offlineTicks > 0) {
-      console.log(`⏰ Processing ${offlineTicks} offline ticks...`);
-      // Apply offline progress
-      for (let i = 0; i < offlineTicks; i++) {
-        processTick();
+    const runPostHydration = () => {
+      if (offlineProcessedRef.current) return;
+      if (!useGameStore.persist.hasHydrated() || !useResearchStore.persist.hasHydrated()) {
+        return;
       }
-      console.log('✅ Offline progress applied');
-    }
-  }, [lastSaved, processTick]);
+      offlineProcessedRef.current = true;
 
+      if (process.env.NODE_ENV === 'development') {
+        enableDebugMode();
+      }
+
+      const result = useGameStore.getState().applyOfflineProgress();
+      if (result && result.ticksSimulated >= 10) {
+        const addNotification = useUIStore.getState().addNotification;
+        addNotification(
+          `Welcome back! Simulated ${formatDuration(result.ticksSimulated)} of offline colony output.`,
+          'info',
+        );
+        for (const researchId of result.completedResearchIds) {
+          const research = RESEARCHES[researchId];
+          if (research) {
+            addNotification(`Research perfected while away: ${research.name}!`, 'info');
+          }
+        }
+      }
+    };
+
+    runPostHydration();
+
+    const unsubGame = useGameStore.persist.onFinishHydration(runPostHydration);
+    const unsubResearch = useResearchStore.persist.onFinishHydration(runPostHydration);
+
+    return () => {
+      unsubGame();
+      unsubResearch();
+    };
+  }, []);
+
+  // Single stable 1-second simulation interval for both colony ticks and active research.
   useEffect(() => {
-    // Main game loop
     const interval = setInterval(() => {
-      processTick();
-
-      // Also update research progress
-      useResearchStore.getState().updateResearchProgress(1); // 1 second
+      useGameStore.getState().processTick();
+      useResearchStore.getState().updateResearchProgress(1);
     }, GAME_CONFIG.TICK_INTERVAL);
 
     return () => clearInterval(interval);
-  }, [processTick]);
+  }, []);
 
-  // Pause on tab invisibility
+  // Record accurate timestamp before tab hides or unloads so offline progress stays exact.
   useEffect(() => {
+    const recordExitTimestamp = () => {
+      useGameStore.getState().touchLastSaved();
+    };
+
     const handleVisibilityChange = () => {
       if (document.hidden) {
-        // Tab is hidden, game loop will continue but we'll track time
+        recordExitTimestamp();
       }
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () =>
+    window.addEventListener('pagehide', recordExitTimestamp);
+
+    return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', recordExitTimestamp);
+    };
   }, []);
-
-  return { tick };
-}
-
-/**
- * Hook for detecting critical resource conditions
- */
-export function useCriticalResources() {
-  const resources = useGameStore((state) => state.resources);
-
-  return {
-    isCorpseCritical: resources.corpse < 5,
-    isBonesLow: resources.bone < 10,
-    canAfford: (requiredResources: Partial<typeof resources>) => {
-      return Object.entries(requiredResources).every(
-        ([key, amount]) => resources[key as keyof typeof resources] >= (amount || 0)
-      );
-    },
-  };
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Cinzel, Crimson_Pro, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { Toast } from "@/components/ui/Toast";
+import { GameLoopProvider } from "@/components/providers/GameLoopProvider";
 import "./globals.css";
 
 const cinzel = Cinzel({
@@ -43,6 +44,7 @@ export default function RootLayout({
       className={`${cinzel.variable} ${plusJakarta.variable} ${jetbrainsMono.variable} ${crimsonPro.variable}`}
     >
       <body className="bg-[#07060c] text-slate-100 antialiased selection:bg-violet-500/30 selection:text-violet-100">
+        <GameLoopProvider />
         {children}
         <Toast />
       </body>

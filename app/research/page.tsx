@@ -6,7 +6,6 @@ import { InfoHint } from '@/components/ui/Tooltip';
 import { useGameStore } from '@/stores/useGameStore';
 import { useResearchStore } from '@/stores/useResearchStore';
 import { useUIStore } from '@/stores/useUIStore';
-import { useGameLoop } from '@/lib/hooks/useGameLoop';
 import { RESEARCHES, RESEARCH_CATEGORIES } from '@/lib/game/researches';
 import { Research, ResearchCategory, ResearchId } from '@/types/research';
 import { Resources } from '@/types/game';
@@ -80,16 +79,13 @@ function formatResearchEffects(research: Research): string[] {
 }
 
 export default function ResearchPage() {
-  useGameLoop();
-
   const resources = useGameStore((s) => s.resources);
   const stats = useGameStore((s) => s.stats);
-  const removeResource = useGameStore((s) => s.removeResource);
   const hasResources = useGameStore((s) => s.hasResources);
 
   const completedResearches = useResearchStore((s) => s.completedResearches);
   const currentResearch = useResearchStore((s) => s.currentResearch);
-  const startResearch = useResearchStore((s) => s.startResearch);
+  const startResearchWithCost = useResearchStore((s) => s.startResearchWithCost);
   const cancelResearch = useResearchStore((s) => s.cancelResearch);
   const getResearchStatus = useResearchStore((s) => s.getResearchStatus);
 
@@ -99,23 +95,11 @@ export default function ResearchPage() {
   const [confirmAbort, setConfirmAbort] = useState(false);
 
   const handleStartResearch = (researchId: string) => {
-    const id = researchId as ResearchId;
-    const research = RESEARCHES[id];
-    if (!research) return;
-
-    if (!hasResources(research.cost)) {
-      addNotification('Not enough resources!', 'warning');
-      return;
-    }
-
-    Object.entries(research.cost).forEach(([res, amt]) => {
-      if (amt) removeResource(res as keyof Resources, amt);
-    });
-
-    if (startResearch(id)) {
+    const result = startResearchWithCost(researchId as ResearchId);
+    if (result.success) {
       setConfirmAbort(false);
-      addNotification(`Started researching: ${research.name}`, 'info');
     }
+    addNotification(result.message, result.success ? 'info' : 'warning');
   };
 
   const handleConfirmAbort = () => {
