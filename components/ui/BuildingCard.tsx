@@ -48,14 +48,14 @@ export function BuildingCard({
 }: BuildingCardProps) {
   const meta = BUILDING_META[building.type] ?? { name: building.type, color: 'text-slate-200' };
   const effectiveBuildingStats = getBuildingEffectiveStats(building.type, completedResearches);
-  const prodEntries = Object.entries(effectiveBuildingStats.production_rate).filter(
+  const prodEntries = Object.entries(effectiveBuildingStats.productionRate).filter(
     ([, v]) => v && v > 0,
   ) as [keyof Resources, number][];
-  const maintEntries = Object.entries(effectiveBuildingStats.maintenance_cost).filter(
+  const maintEntries = Object.entries(effectiveBuildingStats.maintenanceCost).filter(
     ([, v]) => v && v > 0,
   ) as [keyof Resources, number][];
 
-  const preferredUnit = effectiveBuildingStats.preferred_unit;
+  const preferredUnit = effectiveBuildingStats.preferredUnit;
   const maxUnits = count * getMaxUnitsPerBuilding(completedResearches);
 
   // Efficiency and production multiplier math
@@ -78,7 +78,7 @@ export function BuildingCard({
 
   // Detect transactional input starvation on single-tick requirement
   const isInputStarved =
-    building.is_active &&
+    building.isActive &&
     resources !== undefined &&
     maintEntries.some(([res, cost]) => resources[res] < cost * maintenanceMultiplier);
 
@@ -87,7 +87,7 @@ export function BuildingCard({
   const assignDisabled = slotsFull || noIdleWorkers;
 
   const productionResearches = completedResearches
-    .map((id) => RESEARCHES[id])
+    .map((id) => RESEARCHES[id as keyof typeof RESEARCHES])
     .filter((research) => research?.effects.buildingProductionMultiplier?.[building.type]);
   const productionMultiplier = productionResearches.reduce(
     (multiplier, research) =>
@@ -97,7 +97,7 @@ export function BuildingCard({
 
   const decayResearches = preferredUnit
     ? completedResearches
-        .map((id) => RESEARCHES[id])
+        .map((id) => RESEARCHES[id as keyof typeof RESEARCHES])
         .filter((research) => research?.effects.decayRateReduction?.[preferredUnit])
     : [];
   const decayReduction = preferredUnit
@@ -132,7 +132,7 @@ export function BuildingCard({
         </div>
 
         {/* Status Pill */}
-        {!building.is_active ? (
+        {!building.isActive ? (
           <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-950/50 border border-rose-500/35 shrink-0">
             <span className="h-2 w-2 rounded-full bg-rose-500" />
             <span className="text-[10px] font-mono font-bold text-rose-300 uppercase tracking-wider">

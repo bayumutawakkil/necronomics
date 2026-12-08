@@ -8,7 +8,7 @@ import { useResearchStore } from '@/stores/useResearchStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { useGameLoop } from '@/lib/hooks/useGameLoop';
 import { RESEARCHES, RESEARCH_CATEGORIES } from '@/lib/game/researches';
-import { Research, ResearchCategory } from '@/types/research';
+import { Research, ResearchCategory, ResearchId } from '@/types/research';
 import { Resources } from '@/types/game';
 import {
   CorpseIcon,
@@ -99,7 +99,8 @@ export default function ResearchPage() {
   const [confirmAbort, setConfirmAbort] = useState(false);
 
   const handleStartResearch = (researchId: string) => {
-    const research = RESEARCHES[researchId];
+    const id = researchId as ResearchId;
+    const research = RESEARCHES[id];
     if (!research) return;
 
     if (!hasResources(research.cost)) {
@@ -111,7 +112,7 @@ export default function ResearchPage() {
       if (amt) removeResource(res as keyof Resources, amt);
     });
 
-    if (startResearch(researchId)) {
+    if (startResearch(id)) {
       setConfirmAbort(false);
       addNotification(`Started researching: ${research.name}`, 'info');
     }
@@ -131,17 +132,17 @@ export default function ResearchPage() {
   const researchesByStatus = {
     available: filteredResearches.filter(
       (r) =>
-        getResearchStatus(r.id, stats.total_corpses_processed, stats.total_buildings_built) ===
+        getResearchStatus(r.id, stats.totalCorpsesProcessed, stats.totalBuildingsBuilt) ===
         'available',
     ),
     locked: filteredResearches.filter(
       (r) =>
-        getResearchStatus(r.id, stats.total_corpses_processed, stats.total_buildings_built) ===
+        getResearchStatus(r.id, stats.totalCorpsesProcessed, stats.totalBuildingsBuilt) ===
         'locked',
     ),
     completed: filteredResearches.filter(
       (r) =>
-        getResearchStatus(r.id, stats.total_corpses_processed, stats.total_buildings_built) ===
+        getResearchStatus(r.id, stats.totalCorpsesProcessed, stats.totalBuildingsBuilt) ===
         'completed',
     ),
   };
@@ -288,8 +289,8 @@ export default function ResearchPage() {
                 (r) =>
                   getResearchStatus(
                     r.id,
-                    stats.total_corpses_processed,
-                    stats.total_buildings_built,
+                    stats.totalCorpsesProcessed,
+                    stats.totalBuildingsBuilt,
                   ) === 'available' && hasResources(r.cost),
               ).length;
 
@@ -381,8 +382,8 @@ export default function ResearchPage() {
                   status="locked"
                   resources={resources}
                   completedResearches={completedResearches}
-                  corpsesProcessed={stats.total_corpses_processed}
-                  buildingsBuilt={stats.total_buildings_built}
+                  corpsesProcessed={stats.totalCorpsesProcessed}
+                  buildingsBuilt={stats.totalBuildingsBuilt}
                 />
               ))}
             </div>

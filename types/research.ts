@@ -1,62 +1,64 @@
 /**
- * Research system types
+ * Research system types.
  */
 
-import { Resources } from './game';
+import type { BuildingType, Resources, UnitType } from './game';
 
-export type ResearchCategory = 'efficiency' | 'production' | 'units' | 'buildings';
+export const RESEARCH_CATEGORY_LIST = ['efficiency', 'production', 'units', 'buildings'] as const;
+export type ResearchCategory = (typeof RESEARCH_CATEGORY_LIST)[number];
+
+export const RESEARCH_IDS = [
+  'basic_necromancy',
+  'advanced_reanimation',
+  'spectral_mastery',
+  'efficient_harvesting',
+  'industrial_processing',
+  'mass_production',
+  'preservation_techniques',
+  'reinforced_bodies',
+  'eternal_binding',
+  'expanded_facilities',
+  'optimized_workflow',
+  'mega_structures',
+  'efficient_necromancy',
+  'bulk_reanimation',
+] as const;
+export type ResearchId = (typeof RESEARCH_IDS)[number];
+
 export type ResearchStatus = 'locked' | 'available' | 'researching' | 'completed';
 
+export interface ResearchEffects {
+  unitEfficiencyBonus?: Partial<Record<UnitType, number>>;
+  buildingProductionMultiplier?: Partial<Record<BuildingType, number>>;
+  unitCostReduction?: Partial<Record<UnitType, number>>;
+  buildingCostReduction?: Partial<Record<BuildingType, number>>;
+  maintenanceReduction?: number;
+  decayRateReduction?: Partial<Record<UnitType, number>>;
+  maxUnitsIncrease?: number;
+  unlocks?: string[];
+}
+
 export interface Research {
-  id: string;
+  id: ResearchId;
   name: string;
   description: string;
   category: ResearchCategory;
   icon: string;
-  
-  // Requirements
   cost: Partial<Resources>;
-  prerequisites: string[]; // IDs of required researches
+  prerequisites: ResearchId[];
   requiredCorpsesProcessed?: number;
   requiredBuildingsBuilt?: number;
-  
-  // Research time
-  duration: number; // seconds
-  
-  // Effects (applied when completed)
-  effects: {
-    // Unit efficiency bonuses
-    unitEfficiencyBonus?: Partial<Record<string, number>>;
-    
-    // Building production multipliers
-    buildingProductionMultiplier?: Partial<Record<string, number>>;
-    
-    // Cost reductions
-    unitCostReduction?: Partial<Record<string, number>>;
-    buildingCostReduction?: Partial<Record<string, number>>;
-    
-    // Maintenance reductions
-    maintenanceReduction?: number;
-    
-    // Decay rate reductions
-    decayRateReduction?: Partial<Record<string, number>>;
-    
-    // Max units per building increase
-    maxUnitsIncrease?: number;
-    
-    // Unlock new units/buildings
-    unlocks?: string[];
-  };
+  duration: number;
+  effects: ResearchEffects;
 }
 
 export interface ResearchProgress {
-  researchId: string;
+  researchId: ResearchId;
   startedAt: number;
-  progress: number; // 0-100
+  progress: number;
 }
 
 export interface ResearchState {
-  completedResearches: string[];
+  completedResearches: ResearchId[];
   currentResearch: ResearchProgress | null;
-  availableResearches: string[];
 }

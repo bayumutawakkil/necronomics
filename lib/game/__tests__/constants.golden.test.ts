@@ -7,7 +7,7 @@ import {
 } from '@/lib/game/constants';
 import { RESEARCHES } from '@/lib/game/researches';
 
-describe('Golden Balance Constants (Baseline Parity)', () => {
+describe('Golden Balance Constants (Phase 1 Parity)', () => {
   it('preserves GAME_CONFIG exact values', () => {
     expect(GAME_CONFIG).toEqual({
       TICK_INTERVAL: 1000,
@@ -31,38 +31,38 @@ describe('Golden Balance Constants (Baseline Parity)', () => {
     expect(UNIT_STATS).toEqual({
       skeleton: {
         efficiency: 0.8,
-        decay_rate: 0.02,
-        insanity_risk: 0.1,
-        maintenance_cost: { bone: 0.08 },
-        base_cost: { corpse: 1, bone: 5 },
+        decayRate: 0.02,
+        insanityRisk: 0.1,
+        maintenanceCost: { bone: 0.08 },
+        baseCost: { corpse: 1, bone: 5 },
       },
       zombie: {
         efficiency: 0.6,
-        decay_rate: 0.05,
-        insanity_risk: 0.15,
-        maintenance_cost: { bone: 0.08 },
-        base_cost: { corpse: 2, bone: 3, flesh: 5 },
+        decayRate: 0.05,
+        insanityRisk: 0.15,
+        maintenanceCost: { bone: 0.08 },
+        baseCost: { corpse: 2, bone: 3, flesh: 5 },
       },
       ghoul: {
         efficiency: 0.7,
-        decay_rate: 0.03,
-        insanity_risk: 0.2,
-        maintenance_cost: { bone: 0.1 },
-        base_cost: { corpse: 3, bone: 8, flesh: 10 },
+        decayRate: 0.03,
+        insanityRisk: 0.2,
+        maintenanceCost: { bone: 0.1 },
+        baseCost: { corpse: 3, bone: 8, flesh: 10 },
       },
       ghost: {
         efficiency: 0.9,
-        decay_rate: 0.01,
-        insanity_risk: 0.05,
-        maintenance_cost: { bone: 0.12 },
-        base_cost: { soul_residue: 10, bone: 5 },
+        decayRate: 0.01,
+        insanityRisk: 0.05,
+        maintenanceCost: { bone: 0.12 },
+        baseCost: { soul_residue: 10, bone: 5 },
       },
       vampire: {
         efficiency: 1.0,
-        decay_rate: 0.0,
-        insanity_risk: 0.25,
-        maintenance_cost: { bone: 0.15 },
-        base_cost: { ritual_energy: 20, soul_residue: 5, bone: 10 },
+        decayRate: 0.0,
+        insanityRisk: 0.25,
+        maintenanceCost: { bone: 0.15 },
+        baseCost: { ritual_energy: 20, soul_residue: 5, bone: 10 },
       },
     });
   });
@@ -71,45 +71,45 @@ describe('Golden Balance Constants (Baseline Parity)', () => {
     expect(BUILDING_STATS).toEqual({
       morgue: {
         cost: 30,
-        production_rate: { bone: 1.5 },
-        maintenance_cost: { bone: 0.2 },
-        preferred_unit: 'skeleton',
-        unit_bonus_desc: 'Each skeleton boosts bone output',
+        productionRate: { bone: 1.5 },
+        maintenanceCost: { bone: 0.2 },
+        preferredUnit: 'skeleton',
+        unitBonusDesc: 'Each skeleton boosts bone output',
       },
       bone_mill: {
         cost: 50,
-        production_rate: { flesh: 2.0 },
-        maintenance_cost: { bone: 2.0 },
-        preferred_unit: 'zombie',
-        unit_bonus_desc: 'Each zombie boosts flesh output',
+        productionRate: { flesh: 2.0 },
+        maintenanceCost: { bone: 2.0 },
+        preferredUnit: 'zombie',
+        unitBonusDesc: 'Each zombie boosts flesh output',
       },
       necro_factory: {
         cost: 100,
-        production_rate: { soul_residue: 0.2 },
-        maintenance_cost: { bone: 0.3 },
-        preferred_unit: 'ghost',
-        unit_bonus_desc: 'Each ghost boosts soul residue output',
+        productionRate: { soul_residue: 0.2 },
+        maintenanceCost: { bone: 0.3 },
+        preferredUnit: 'ghost',
+        unitBonusDesc: 'Each ghost boosts soul residue output',
       },
       ritual_chamber: {
         cost: 150,
-        production_rate: { ritual_energy: 0.1 },
-        maintenance_cost: { bone: 0.5 },
-        preferred_unit: 'vampire',
-        unit_bonus_desc: 'Each vampire boosts ritual energy output',
+        productionRate: { ritual_energy: 0.1 },
+        maintenanceCost: { bone: 0.5 },
+        preferredUnit: 'vampire',
+        unitBonusDesc: 'Each vampire boosts ritual energy output',
       },
       decay_pit: {
         cost: 200,
-        production_rate: { biomatter_fuel: 0.15 },
-        maintenance_cost: { bone: 0.6 },
-        preferred_unit: 'ghoul',
-        unit_bonus_desc: 'Each ghoul boosts biomatter output',
+        productionRate: { biomatter_fuel: 0.15 },
+        maintenanceCost: { bone: 0.6 },
+        preferredUnit: 'ghoul',
+        unitBonusDesc: 'Each ghoul boosts biomatter output',
       },
       graveyard: {
         cost: 20,
-        production_rate: { corpse: 1.0 },
-        maintenance_cost: { bone: 0.1 },
-        preferred_unit: 'skeleton',
-        unit_bonus_desc: 'Each skeleton boosts corpse output',
+        productionRate: { corpse: 1.0 },
+        maintenanceCost: { bone: 0.1 },
+        preferredUnit: 'skeleton',
+        unitBonusDesc: 'Each skeleton boosts corpse output',
       },
     });
   });

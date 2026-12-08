@@ -45,22 +45,22 @@ export function UnitCard({
   const avgFreshness =
     cohort.reduce((sum, u) => sum + (u.freshness ?? 100), 0) / cohort.length;
   const minFreshness = Math.min(...cohort.map((u) => u.freshness ?? 100));
-  const assignedCount = cohort.filter((u) => Boolean(u.assigned_to)).length;
+  const assignedCount = cohort.filter((u) => Boolean(u.assignedTo)).length;
   const idleCount = cohort.length - assignedCount;
 
-  const isDecaying = effectiveStats.decay_rate > 0;
+  const isDecaying = effectiveStats.decayRate > 0;
   const estSecondsToNextDeath = isDecaying
-    ? Math.ceil(minFreshness / effectiveStats.decay_rate)
+    ? Math.ceil(minFreshness / effectiveStats.decayRate)
     : null;
 
   let healthColor = 'bg-emerald-500';
   if (minFreshness < 30) healthColor = 'bg-rose-500 animate-pulse';
   else if (avgFreshness < 60) healthColor = 'bg-amber-400';
 
-  const maintenancePerSec = (effectiveStats.maintenance_cost?.bone ?? 0) * cohortCount;
+  const maintenancePerSec = (effectiveStats.maintenanceCost?.bone ?? 0) * cohortCount;
   const decayReducedPct =
-    unit.decay_rate > 0 && effectiveStats.decay_rate < unit.decay_rate
-      ? Math.round((1 - effectiveStats.decay_rate / unit.decay_rate) * 100)
+    unit.decayRate > 0 && effectiveStats.decayRate < unit.decayRate
+      ? Math.round((1 - effectiveStats.decayRate / unit.decayRate) * 100)
       : 0;
 
   return (
@@ -122,7 +122,7 @@ export function UnitCard({
           </div>
 
           <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-slate-400">
-            <span>Decay: -{effectiveStats.decay_rate.toFixed(2)}%/s</span>
+            <span>Decay: -{effectiveStats.decayRate.toFixed(2)}%/s</span>
             {estSecondsToNextDeath !== null && (
               <span className={estSecondsToNextDeath < 60 ? 'text-rose-300 font-semibold' : ''}>
                 Next collapse ~{estSecondsToNextDeath.toLocaleString()}s

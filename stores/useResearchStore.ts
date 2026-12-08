@@ -3,26 +3,38 @@
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import { persist } from 'zustand/middleware';
-import { ResearchState } from '@/types/research';
+import { ResearchId, ResearchState } from '@/types/research';
 import { RESEARCHES } from '@/lib/game/researches';
+import {
+  getResearchStatus as getDomainResearchStatus,
+  isResearchAvailable as isDomainResearchAvailable,
+} from '@/lib/game/actions';
+import { advanceResearchProgressMut } from '@/lib/game/simulation';
 
 interface ResearchStore extends ResearchState {
   // Actions
-  startResearch: (researchId: string) => boolean;
+  startResearch: (researchId: ResearchId) => boolean;
   cancelResearch: () => void;
-  completeResearch: (researchId: string) => void;
+  completeResearch: (researchId: ResearchId) => void;
   updateResearchProgress: (delta: number) => void;
-  
+
   // Queries
-  isResearchCompleted: (researchId: string) => boolean;
-  isResearchAvailable: (researchId: string, corpsesProcessed: number, buildingsBuilt: number) => boolean;
-  getResearchStatus: (researchId: string, corpsesProcessed: number, buildingsBuilt: number) => 'locked' | 'available' | 'researching' | 'completed';
+  isResearchCompleted: (researchId: ResearchId) => boolean;
+  isResearchAvailable: (
+    researchId: ResearchId,
+    corpsesProcessed: number,
+    buildingsBuilt: number,
+  ) => boolean;
+  getResearchStatus: (
+    researchId: ResearchId,
+    corpsesProcessed: number,
+    buildingsBuilt: number,
+  ) => 'locked' | 'available' | 'researching' | 'completed';
 }
 
 const INITIAL_STATE: ResearchState = {
   completedResearches: [],
   currentResearch: null,
-  availableResearches: [],
 };
 
 export const useResearchStore = create<ResearchStore>()(
@@ -65,20 +77,7 @@ export const useResearchStore = create<ResearchStore>()(
 
       updateResearchProgress: (delta) => {
         set((s) => {
-          if (s.currentResearch) {
-            const research = RESEARCHES[s.currentResearch.researchId];
-            if (research) {
-              s.currentResearch.progress += (delta / research.duration) * 100;
-              
-              // Auto-complete when progress reaches 100%
-              if (s.currentResearch.progress >= 100) {
-                if (!s.completedResearches.includes(s.currentResearch.researchId)) {
-                  s.completedResearches.push(s.currentResearch.researchId);
-                }
-                s.currentResearch = null;
-              }
-            }
-          }
+          advanceResearchProgressMut(s, delta);
         });
       },
 
@@ -87,48 +86,23 @@ export const useResearchStore = create<ResearchStore>()(
       },
 
       isResearchAvailable: (researchId, corpsesProcessed, buildingsBuilt) => {
-        const state = get();
-        const research = RESEARCHES[researchId];
-        if (!research) return false;
-        
-        // Check if already completed
-        if (state.completedResearches.includes(researchId)) return false;
-        
-        // Check prerequisites
-        const prereqsMet = research.prerequisites.every(prereqId => 
-          state.completedResearches.includes(prereqId)
+        return isDomainResearchAvailable(
+          researchId,
+          get().completedResearches,
+          corpsesProcessed,
+          buildingsBuilt,
         );
-        if (!prereqsMet) return false;
-        
-        // Check corpses requirement
-        if (research.requiredCorpsesProcessed && corpsesProcessed < research.requiredCorpsesProcessed) {
-          return false;
-        }
-        
-        // Check buildings requirement
-        if (research.requiredBuildingsBuilt && buildingsBuilt < research.requiredBuildingsBuilt) {
-          return false;
-        }
-        
-        return true;
       },
 
       getResearchStatus: (researchId, corpsesProcessed, buildingsBuilt) => {
         const state = get();
-        
-        if (state.completedResearches.includes(researchId)) {
-          return 'completed';
-        }
-        
-        if (state.currentResearch?.researchId === researchId) {
-          return 'researching';
-        }
-        
-        if (state.isResearchAvailable(researchId, corpsesProcessed, buildingsBuilt)) {
-          return 'available';
-        }
-        
-        return 'locked';
+        return getDomainResearchStatus(
+          researchId,
+          state.completedResearches,
+          state.currentResearch?.researchId ?? null,
+          corpsesProcessed,
+          buildingsBuilt,
+        );
       },
     })),
     {

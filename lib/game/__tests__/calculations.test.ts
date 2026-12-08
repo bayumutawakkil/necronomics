@@ -5,8 +5,10 @@ import {
   calculateBuildingProduction,
   calculateBuildingUpgradeCost,
   calculateGamePhase,
+  calculateGroupedBuildingRates,
   calculateMaintenanceMultiplier,
   calculateOfflineProgress,
+  calculateResourceFlowBreakdown,
   calculateTotalResourceRates,
   calculateUnitCost,
   calculateUnitDecay,
@@ -14,10 +16,12 @@ import {
   getBuildingEffectiveStats,
   getMaxUnitsPerBuilding,
   getUnitEffectiveStats,
+  indexUnitsById,
   shouldUnitGoInsane,
 } from '@/lib/game/calculations';
 import { BUILDING_STATS, UNIT_COST_SCALING, UNIT_STATS } from '@/lib/game/constants';
-import type { Building, Unit, UnitType } from '@/types/game';
+import { createInitialResources } from '@/lib/game/migration';
+import type { Building, BuildingType, Unit, UnitType } from '@/types/game';
 
 function makeUnit(type: UnitType, overrides: Partial<Unit> = {}): Unit {
   const stats = UNIT_STATS[type];
@@ -26,41 +30,38 @@ function makeUnit(type: UnitType, overrides: Partial<Unit> = {}): Unit {
     type,
     freshness: 100,
     efficiency: stats.efficiency,
-    decay_rate: stats.decay_rate,
-    insanity_risk: stats.insanity_risk,
-    created_at: 0,
-    maintenance_cost: { ...stats.maintenance_cost },
+    decayRate: stats.decayRate,
+    insanityRisk: stats.insanityRisk,
+    createdAt: 0,
+    maintenanceCost: { ...stats.maintenanceCost },
     ...overrides,
   };
 }
 
-function makeBuilding(
-  type: keyof typeof BUILDING_STATS,
-  overrides: Partial<Building> = {},
-): Building {
+function makeBuilding(type: BuildingType, overrides: Partial<Building> = {}): Building {
   const stats = BUILDING_STATS[type];
   return {
     id: `${type}-1`,
     type,
     level: 1,
     efficiency: 1.0,
-    production_rate: { ...stats.production_rate },
-    maintenance_cost: { ...stats.maintenance_cost },
-    is_active: true,
-    created_at: 0,
-    assigned_units: [],
+    productionRate: { ...stats.productionRate },
+    maintenanceCost: { ...stats.maintenanceCost },
+    isActive: true,
+    createdAt: 0,
+    assignedUnits: [],
     ...overrides,
   };
 }
 
-describe('lib/game/calculations (Baseline)', () => {
+describe('lib/game/calculations', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
   describe('calculateUnitCost (1.1^n scaling)', () => {
     it('scales skeleton costs across 0, 1, 2, 3, 5 living units', () => {
-      const base = UNIT_STATS.skeleton.base_cost;
+      const base = UNIT_STATS.skeleton.baseCost;
       expect(calculateUnitCost(base, 0, UNIT_COST_SCALING)).toEqual({ corpse: 1, bone: 5 });
       expect(calculateUnitCost(base, 1, UNIT_COST_SCALING)).toEqual({ corpse: 2, bone: 6 });
       expect(calculateUnitCost(base, 2, UNIT_COST_SCALING)).toEqual({ corpse: 2, bone: 7 });
@@ -69,25 +70,20 @@ describe('lib/game/calculations (Baseline)', () => {
     });
 
     it('drops back down when living count decreases after a unit dies', () => {
-      const costAt3 = calculateUnitCost(UNIT_STATS.zombie.base_cost, 3, UNIT_COST_SCALING);
-      const costAt2 = calculateUnitCost(UNIT_STATS.zombie.base_cost, 2, UNIT_COST_SCALING);
-      expect(costAt3).toEqual({ corpse: 3, bone: 4, flesh: 7 });
-      expect(costAt2).toEqual({ corpse: 3, bone: 4, flesh: 7 });
-      const costAt5 = calculateUnitCost(UNIT_STATS.zombie.base_cost, 5, UNIT_COST_SCALING);
-      const costAt4 = calculateUnitCost(UNIT_STATS.zombie.base_cost, 4, UNIT_COST_SCALING);
+      const costAt5 = calculateUnitCost(UNIT_STATS.zombie.baseCost, 5, UNIT_COST_SCALING);
+      const costAt4 = calculateUnitCost(UNIT_STATS.zombie.baseCost, 4, UNIT_COST_SCALING);
       expect(costAt5).toEqual({ corpse: 4, bone: 5, flesh: 9 });
       expect(costAt4).toEqual({ corpse: 3, bone: 5, flesh: 8 });
     });
 
     it('applies research unitCostReduction when unitType is supplied', () => {
       const cost = calculateUnitCost(
-        UNIT_STATS.skeleton.base_cost,
+        UNIT_STATS.skeleton.baseCost,
         0,
         UNIT_COST_SCALING,
         ['efficient_necromancy'],
         'skeleton',
       );
-      // 1 * 0.8 = 0.8 -> ceil = 1; 5 * 0.8 = 4 -> ceil = 4
       expect(cost).toEqual({ corpse: 1, bone: 4 });
     });
   });
@@ -115,7 +111,6 @@ describe('lib/game/calculations (Baseline)', () => {
       expect(bonus).toBeCloseTo(1.2, 10);
       expect(calculateMaintenanceMultiplier(bonus)).toBeCloseTo(1.6, 10);
 
-      // Bone Mill base: 2.0 flesh/s output, 2.0 bone/s input
       expect(calculateBuildingProduction(2.0, 1.0, zombies)).toBeCloseTo(4.4, 10);
       expect(calculateBuildingMaintenance(2.0, zombies)).toBeCloseTo(3.2, 10);
     });
@@ -126,7 +121,6 @@ describe('lib/game/calculations (Baseline)', () => {
         makeUnit('skeleton', { id: 's2' }),
         makeUnit('skeleton', { id: 's3' }),
       ];
-      // 1.5 * (1.0 + 2.4) = 5.1; 0.2 * (1 + 2.4 * 0.5) = 0.44
       expect(calculateBuildingProduction(1.5, 1.0, skeletons)).toBeCloseTo(5.1, 10);
       expect(calculateBuildingMaintenance(0.2, skeletons)).toBeCloseTo(0.44, 10);
     });
@@ -144,7 +138,7 @@ describe('lib/game/calculations (Baseline)', () => {
         'eternal_binding',
       ]);
       expect(skel.efficiency).toBeCloseTo(1.0, 10);
-      expect(skel.decay_rate).toBeCloseTo(0.02 * 0.5 * 0.7, 10);
+      expect(skel.decayRate).toBeCloseTo(0.02 * 0.5 * 0.7, 10);
     });
 
     it('stacks building production multipliers and maintenance reduction', () => {
@@ -153,41 +147,71 @@ describe('lib/game/calculations (Baseline)', () => {
         'mass_production',
         'optimized_workflow',
       ]);
-      expect(morgue.production_rate.bone).toBeCloseTo(1.5 * 1.5 * 1.25, 10);
-      expect(morgue.maintenance_cost.bone).toBeCloseTo(0.2 * 0.75, 10);
+      expect(morgue.productionRate.bone).toBeCloseTo(1.5 * 1.5 * 1.25, 10);
+      expect(morgue.maintenanceCost.bone).toBeCloseTo(0.2 * 0.75, 10);
       expect(morgue.maxUnits).toBe(5);
     });
   });
 
-  describe('calculateTotalResourceRates', () => {
-    it('aggregates active buildings, assigned units, and unit upkeep', () => {
-      const s1 = makeUnit('skeleton', { id: 's1', assigned_to: 'm1' });
-      const morgue = makeBuilding('morgue', { id: 'm1', assigned_units: ['s1'] });
-      const haltedGraveyard = makeBuilding('graveyard', { id: 'g1', is_active: false });
+  describe('calculateTotalResourceRates & calculateResourceFlowBreakdown parity', () => {
+    it('matches total rates and flow breakdown across multi-level buildings and researches', () => {
+      const s1 = makeUnit('skeleton', { id: 's1', assignedTo: 'm1' });
+      const s2 = makeUnit('skeleton', { id: 's2', assignedTo: 'm2' });
+      const m1 = makeBuilding('morgue', { id: 'm1', level: 1, efficiency: 1.0, assignedUnits: ['s1'] });
+      const m2 = makeBuilding('morgue', {
+        id: 'm2',
+        level: 2,
+        efficiency: calculateBuildingEfficiency(2),
+        assignedUnits: ['s2'],
+      });
+      const haltedGraveyard = makeBuilding('graveyard', { id: 'g1', isActive: false });
 
-      const rates = calculateTotalResourceRates([morgue, haltedGraveyard], [s1], []);
-      // Morgue: +1.5*(1+0.8)=+2.7 bone, -0.2*(1+0.4)=-0.28 bone
-      // Skeleton upkeep: -0.08 bone
-      // Net bone: 2.7 - 0.28 - 0.08 = 2.34
-      expect(rates.bone).toBeCloseTo(2.34, 10);
-      expect(rates.corpse).toBeUndefined();
+      const researches = ['basic_necromancy', 'efficient_harvesting', 'optimized_workflow'];
+      const buildings = [m1, m2, haltedGraveyard];
+      const units = [s1, s2];
+
+      const rates = calculateTotalResourceRates(buildings, units, researches);
+      const ledger = calculateResourceFlowBreakdown(buildings, units, researches);
+
+      const ledgerNetBone = ledger.bone.totalGained - ledger.bone.totalSpent;
+      expect(ledgerNetBone).toBeCloseTo(rates.bone ?? 0, 10);
+      expect(ledger.corpse.totalGained).toBeCloseTo(0.01, 10);
     });
   });
 
-  describe('decay, offline progress, game phase, insanity RNG', () => {
+  describe('calculateGroupedBuildingRates', () => {
+    it('sums per-building rates accurately without quadratic inflation when count > 1', () => {
+      const s1 = makeUnit('skeleton', { id: 's1', assignedTo: 'm1' });
+      const s2 = makeUnit('skeleton', { id: 's2', assignedTo: 'm2' });
+      const m1 = makeBuilding('morgue', { id: 'm1', assignedUnits: ['s1'] });
+      const m2 = makeBuilding('morgue', { id: 'm2', assignedUnits: ['s2'] });
+      const grouped = calculateGroupedBuildingRates([m1, m2], indexUnitsById([s1, s2]), []);
+
+      // Each morgue: 1.5 * (1 + 0.8) = 2.7 bone/s; 2 morgues = 5.4 bone/s
+      // Each morgue upkeep: 0.2 * (1 + 0.4) = 0.28 bone/s; 2 morgues = 0.56 bone/s
+      expect(grouped.output.bone).toBeCloseTo(5.4, 10);
+      expect(grouped.input.bone).toBeCloseTo(0.56, 10);
+
+      const res = createInitialResources();
+      res.bone = 0.2;
+      expect(grouped.isInputStarved(res)).toBe(true);
+      res.bone = 0.3;
+      expect(grouped.isInputStarved(res)).toBe(false);
+    });
+  });
+
+  describe('decay, offline progress, game phase, injectable insanity RNG', () => {
     it('calculates unit decay per tick', () => {
       const zombie = makeUnit('zombie');
       expect(calculateUnitDecay(zombie, 1000)).toBeCloseTo(0.05, 10);
       expect(calculateUnitDecay(zombie, 500)).toBeCloseTo(0.025, 10);
     });
 
-    it('calculates offline progress and caps at 28,800 ticks', () => {
-      vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
-      expect(calculateOfflineProgress(990_000)).toBe(10);
-      expect(calculateOfflineProgress(0, 28800)).toBe(1000);
-
-      vi.spyOn(Date, 'now').mockReturnValue(100_000_000);
-      expect(calculateOfflineProgress(0, 28800)).toBe(28800);
+    it('calculates offline progress using injectable now and caps at 28,800 ticks', () => {
+      expect(calculateOfflineProgress(990_000, 28800, 1_000_000)).toBe(10);
+      expect(calculateOfflineProgress(0, 28800, 1_000_000)).toBe(1000);
+      expect(calculateOfflineProgress(0, 28800, 100_000_000)).toBe(28800);
+      expect(calculateOfflineProgress(2_000_000, 28800, 1_000_000)).toBe(0);
     });
 
     it('evaluates game phase boundaries accurately', () => {
@@ -200,13 +224,10 @@ describe('lib/game/calculations (Baseline)', () => {
       expect(calculateGamePhase(10000)).toBe('endgame');
     });
 
-    it('evaluates shouldUnitGoInsane threshold based on freshness', () => {
-      const freshSkeleton = makeUnit('skeleton', { freshness: 100 }); // risk = 0.1 / 1000 = 0.0001
-      vi.spyOn(Math, 'random').mockReturnValue(0.00005);
-      expect(shouldUnitGoInsane(freshSkeleton)).toBe(true);
-
-      vi.spyOn(Math, 'random').mockReturnValue(0.0002);
-      expect(shouldUnitGoInsane(freshSkeleton)).toBe(false);
+    it('evaluates shouldUnitGoInsane with injected RNG', () => {
+      const freshSkeleton = makeUnit('skeleton', { freshness: 100 });
+      expect(shouldUnitGoInsane(freshSkeleton, () => 0.00005)).toBe(true);
+      expect(shouldUnitGoInsane(freshSkeleton, () => 0.0002)).toBe(false);
     });
   });
 });

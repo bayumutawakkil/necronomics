@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { v4 as uuidv4 } from 'uuid';
 import { GameHeader } from '@/components/ui/GameHeader';
 import { ActionButton } from '@/components/ui/ActionButton';
 import { BuildingCard } from '@/components/ui/BuildingCard';
@@ -17,8 +16,8 @@ import { UNIT_STATS, BUILDING_STATS, GAME_CONFIG, UNIT_COST_SCALING } from '@/li
 import {
   calculateUnitCost,
   getMaxUnitsPerBuilding,
-  getUnitEffectiveStats,
 } from '@/lib/game/calculations';
+import { createBuildingEntity, createUnitEntity } from '@/lib/game/actions';
 import { Resources, Building, BuildingType, UnitType } from '@/types/game';
 import {
   CorpseIcon,
@@ -42,38 +41,6 @@ import {
 
 type MobileTab = 'actions' | 'infrastructure' | 'workforce';
 
-function createUnitEntity(
-  type: UnitType,
-  completedResearches: string[],
-) {
-  const stats = getUnitEffectiveStats(type, completedResearches);
-  return {
-    id: uuidv4(),
-    type,
-    freshness: 100,
-    efficiency: stats.efficiency,
-    decay_rate: stats.decay_rate,
-    insanity_risk: stats.insanity_risk,
-    created_at: Date.now(),
-    maintenance_cost: stats.maintenance_cost,
-  };
-}
-
-function createBuildingEntity(type: BuildingType) {
-  const bStats = BUILDING_STATS[type];
-  return {
-    id: uuidv4(),
-    type,
-    level: 1,
-    efficiency: 1.0,
-    production_rate: bStats.production_rate,
-    maintenance_cost: bStats.maintenance_cost,
-    is_active: true,
-    created_at: Date.now(),
-    assigned_units: [] as string[],
-  };
-}
-
 interface FacilityBuildConfig {
   type: BuildingType;
   label: string;
@@ -87,48 +54,48 @@ const FACILITY_CONFIGS: FacilityBuildConfig[] = [
   {
     type: 'graveyard',
     label: 'Graveyard',
-    yieldLabel: `+${BUILDING_STATS.graveyard.production_rate.corpse.toFixed(1)} corpse/s`,
-    inputLabel: `-${BUILDING_STATS.graveyard.maintenance_cost.bone.toFixed(1)} bone/s`,
+    yieldLabel: `+${(BUILDING_STATS.graveyard.productionRate.corpse ?? 0).toFixed(1)} corpse/s`,
+    inputLabel: `-${(BUILDING_STATS.graveyard.maintenanceCost.bone ?? 0).toFixed(1)} bone/s`,
     workerLabel: 'Skeletons',
     icon: <GraveyardIcon size={20} className="text-yellow-200" />,
   },
   {
     type: 'morgue',
     label: 'Morgue',
-    yieldLabel: `+${BUILDING_STATS.morgue.production_rate.bone.toFixed(1)} bone/s`,
-    inputLabel: `-${BUILDING_STATS.morgue.maintenance_cost.bone.toFixed(1)} bone/s`,
+    yieldLabel: `+${(BUILDING_STATS.morgue.productionRate.bone ?? 0).toFixed(1)} bone/s`,
+    inputLabel: `-${(BUILDING_STATS.morgue.maintenanceCost.bone ?? 0).toFixed(1)} bone/s`,
     workerLabel: 'Skeletons',
     icon: <MorgueIcon size={20} className="text-amber-200" />,
   },
   {
     type: 'bone_mill',
     label: 'Bone Mill',
-    yieldLabel: `+${BUILDING_STATS.bone_mill.production_rate.flesh.toFixed(1)} flesh/s`,
-    inputLabel: `-${BUILDING_STATS.bone_mill.maintenance_cost.bone.toFixed(1)} bone/s`,
+    yieldLabel: `+${(BUILDING_STATS.bone_mill.productionRate.flesh ?? 0).toFixed(1)} flesh/s`,
+    inputLabel: `-${(BUILDING_STATS.bone_mill.maintenanceCost.bone ?? 0).toFixed(1)} bone/s`,
     workerLabel: 'Zombies',
     icon: <BoneMillIcon size={20} className="text-orange-400" />,
   },
   {
     type: 'necro_factory',
     label: 'Necro Factory',
-    yieldLabel: `+${BUILDING_STATS.necro_factory.production_rate.soul_residue.toFixed(1)} soul/s`,
-    inputLabel: `-${BUILDING_STATS.necro_factory.maintenance_cost.bone.toFixed(1)} bone/s`,
+    yieldLabel: `+${(BUILDING_STATS.necro_factory.productionRate.soul_residue ?? 0).toFixed(1)} soul/s`,
+    inputLabel: `-${(BUILDING_STATS.necro_factory.maintenanceCost.bone ?? 0).toFixed(1)} bone/s`,
     workerLabel: 'Ghosts',
     icon: <FactoryIcon size={20} className="text-violet-400" />,
   },
   {
     type: 'ritual_chamber',
     label: 'Ritual Chamber',
-    yieldLabel: `+${BUILDING_STATS.ritual_chamber.production_rate.ritual_energy.toFixed(1)} ritual/s`,
-    inputLabel: `-${BUILDING_STATS.ritual_chamber.maintenance_cost.bone.toFixed(1)} bone/s`,
+    yieldLabel: `+${(BUILDING_STATS.ritual_chamber.productionRate.ritual_energy ?? 0).toFixed(1)} ritual/s`,
+    inputLabel: `-${(BUILDING_STATS.ritual_chamber.maintenanceCost.bone ?? 0).toFixed(1)} bone/s`,
     workerLabel: 'Vampires',
     icon: <RitualChamberIcon size={20} className="text-rose-400" />,
   },
   {
     type: 'decay_pit',
     label: 'Decay Pit',
-    yieldLabel: `+${BUILDING_STATS.decay_pit.production_rate.biomatter_fuel.toFixed(2)} fuel/s`,
-    inputLabel: `-${BUILDING_STATS.decay_pit.maintenance_cost.bone.toFixed(1)} bone/s`,
+    yieldLabel: `+${(BUILDING_STATS.decay_pit.productionRate.biomatter_fuel ?? 0).toFixed(2)} fuel/s`,
+    inputLabel: `-${(BUILDING_STATS.decay_pit.maintenanceCost.bone ?? 0).toFixed(1)} bone/s`,
     workerLabel: 'Ghouls',
     icon: <DecayPitIcon size={20} className="text-emerald-400" />,
   },
@@ -170,9 +137,9 @@ export default function GamePage() {
   };
 
   /* ── progression flags ── */
-  const canRaiseZombie = stats.total_corpses_processed >= GAME_CONFIG.UNLOCK_ZOMBIE;
-  const canRaiseGhost = stats.total_buildings_built >= GAME_CONFIG.UNLOCK_GHOST;
-  const canRaiseVampire = stats.total_buildings_built >= GAME_CONFIG.UNLOCK_VAMPIRE;
+  const canRaiseZombie = stats.totalCorpsesProcessed >= GAME_CONFIG.UNLOCK_ZOMBIE;
+  const canRaiseGhost = stats.totalBuildingsBuilt >= GAME_CONFIG.UNLOCK_GHOST;
+  const canRaiseVampire = stats.totalBuildingsBuilt >= GAME_CONFIG.UNLOCK_VAMPIRE;
 
   /* ── action handlers ── */
   const handleHarvestCorpse = () => {
@@ -190,8 +157,7 @@ export default function GamePage() {
     addResource('bone', 8);
     addResource('flesh', 4);
     useGameStore.setState((s) => ({
-      stats: { ...s.stats, total_corpses_processed: s.stats.total_corpses_processed + 5 },
-      totalCorpsesProcessed: s.totalCorpsesProcessed + 5,
+      stats: { ...s.stats, totalCorpsesProcessed: s.stats.totalCorpsesProcessed + 5 },
     }));
     addNotification('Butchered: 5 corpses -> 8 bone + 4 flesh', 'info');
     pulse('BUTCHERED');
@@ -210,7 +176,7 @@ export default function GamePage() {
     }
 
     const cost = calculateUnitCost(
-      UNIT_STATS[type].base_cost,
+      UNIT_STATS[type].baseCost,
       unitCurrentCounts[type],
       UNIT_COST_SCALING,
       completedResearches,
@@ -236,9 +202,8 @@ export default function GamePage() {
       useGameStore.setState((s) => ({
         stats: {
           ...s.stats,
-          total_corpses_processed: s.stats.total_corpses_processed + corpsesProcessedDelta,
+          totalCorpsesProcessed: s.stats.totalCorpsesProcessed + corpsesProcessedDelta,
         },
-        totalCorpsesProcessed: s.totalCorpsesProcessed + corpsesProcessedDelta,
       }));
     }
 
@@ -254,7 +219,7 @@ export default function GamePage() {
   const handleRaiseZombie = () =>
     raiseUnit('zombie', 2, 'raised', 'Bone Mill', {
       unlocked: canRaiseZombie,
-      message: `Unlock at ${GAME_CONFIG.UNLOCK_ZOMBIE} corpses (${stats.total_corpses_processed}/${GAME_CONFIG.UNLOCK_ZOMBIE})`,
+      message: `Unlock at ${GAME_CONFIG.UNLOCK_ZOMBIE} corpses (${stats.totalCorpsesProcessed}/${GAME_CONFIG.UNLOCK_ZOMBIE})`,
     });
 
   const handleRaiseGhoul = () =>
@@ -263,13 +228,13 @@ export default function GamePage() {
   const handleRaiseGhost = () =>
     raiseUnit('ghost', 0, 'summoned', 'Necro Factory', {
       unlocked: canRaiseGhost,
-      message: `Unlock at ${GAME_CONFIG.UNLOCK_GHOST} buildings (${stats.total_buildings_built}/${GAME_CONFIG.UNLOCK_GHOST})`,
+      message: `Unlock at ${GAME_CONFIG.UNLOCK_GHOST} buildings (${stats.totalBuildingsBuilt}/${GAME_CONFIG.UNLOCK_GHOST})`,
     });
 
   const handleRaiseVampire = () =>
     raiseUnit('vampire', 0, 'turned', 'Ritual Chamber', {
       unlocked: canRaiseVampire,
-      message: `Unlock at ${GAME_CONFIG.UNLOCK_VAMPIRE} buildings (${stats.total_buildings_built}/${GAME_CONFIG.UNLOCK_VAMPIRE})`,
+      message: `Unlock at ${GAME_CONFIG.UNLOCK_VAMPIRE} buildings (${stats.totalBuildingsBuilt}/${GAME_CONFIG.UNLOCK_VAMPIRE})`,
     });
 
   /* ── construction handlers ── */
@@ -291,10 +256,10 @@ export default function GamePage() {
   /* ── assignment ── */
   const handleAssignToBuildingType = (buildingType: string) => {
     const bStats = BUILDING_STATS[buildingType as keyof typeof BUILDING_STATS];
-    const preferredUnitType = bStats?.preferred_unit;
+    const preferredUnitType = bStats?.preferredUnit;
     if (!preferredUnitType) return;
 
-    const idleUnit = units.find((u) => u.type === preferredUnitType && !u.assigned_to);
+    const idleUnit = units.find((u) => u.type === preferredUnitType && !u.assignedTo);
     if (!idleUnit) {
       addNotification(`No idle ${preferredUnitType}s available!`, 'warning');
       return;
@@ -303,7 +268,7 @@ export default function GamePage() {
     const availableBuilding = buildings.find(
       (b) =>
         b.type === buildingType &&
-        (b.assigned_units ?? []).length < getMaxUnitsPerBuilding(completedResearches),
+        b.assignedUnits.length < getMaxUnitsPerBuilding(completedResearches),
     );
 
     if (!availableBuilding) {
@@ -318,8 +283,8 @@ export default function GamePage() {
 
   const handleUnassignFromBuildingType = (buildingType: string) => {
     const assignedUnit = units.find((u) => {
-      if (!u.assigned_to) return false;
-      const b = buildings.find((bld) => bld.id === u.assigned_to);
+      if (!u.assignedTo) return false;
+      const b = buildings.find((bld) => bld.id === u.assignedTo);
       return b?.type === buildingType;
     });
 
@@ -338,35 +303,35 @@ export default function GamePage() {
 
   /* ── dynamic unit costs ── */
   const skeletonCost = calculateUnitCost(
-    UNIT_STATS.skeleton.base_cost,
+    UNIT_STATS.skeleton.baseCost,
     unitCurrentCounts.skeleton,
     UNIT_COST_SCALING,
     completedResearches,
     'skeleton',
   );
   const zombieCost = calculateUnitCost(
-    UNIT_STATS.zombie.base_cost,
+    UNIT_STATS.zombie.baseCost,
     unitCurrentCounts.zombie,
     UNIT_COST_SCALING,
     completedResearches,
     'zombie',
   );
   const ghoulCost = calculateUnitCost(
-    UNIT_STATS.ghoul.base_cost,
+    UNIT_STATS.ghoul.baseCost,
     unitCurrentCounts.ghoul,
     UNIT_COST_SCALING,
     completedResearches,
     'ghoul',
   );
   const ghostCost = calculateUnitCost(
-    UNIT_STATS.ghost.base_cost,
+    UNIT_STATS.ghost.baseCost,
     unitCurrentCounts.ghost,
     UNIT_COST_SCALING,
     completedResearches,
     'ghost',
   );
   const vampireCost = calculateUnitCost(
-    UNIT_STATS.vampire.base_cost,
+    UNIT_STATS.vampire.baseCost,
     unitCurrentCounts.vampire,
     UNIT_COST_SCALING,
     completedResearches,
@@ -385,11 +350,11 @@ export default function GamePage() {
   const UNIT_TYPES: UnitType[] = ['skeleton', 'zombie', 'ghoul', 'ghost', 'vampire'];
 
   const idleCountsByType = UNIT_TYPES.reduce((acc, type) => {
-    acc[type] = units.filter((u) => u.type === type && !u.assigned_to).length;
+    acc[type] = units.filter((u) => u.type === type && !u.assignedTo).length;
     return acc;
   }, {} as Record<UnitType, number>);
 
-  const assignedTotal = units.filter((u) => Boolean(u.assigned_to)).length;
+  const assignedTotal = units.filter((u) => Boolean(u.assignedTo)).length;
   const idleTotal = units.length - assignedTotal;
   const butcherBatches = Math.floor(resources.corpse / 5);
 
@@ -400,7 +365,7 @@ export default function GamePage() {
         acc[groupKey] = { building: b, count: 0, assignedCount: 0 };
       }
       acc[groupKey].count += 1;
-      acc[groupKey].assignedCount += units.filter((u) => u.assigned_to === b.id).length;
+      acc[groupKey].assignedCount += units.filter((u) => u.assignedTo === b.id).length;
       return acc;
     }, {} as Record<string, { building: Building; count: number; assignedCount: number }>),
   );
@@ -410,7 +375,7 @@ export default function GamePage() {
     return acc;
   }, {} as Partial<Record<BuildingType, number>>);
 
-  const showStarterGuide = buildings.length === 0 && stats.total_corpses_processed < 15;
+  const showStarterGuide = buildings.length === 0 && stats.totalCorpsesProcessed < 15;
 
   return (
     <div className="min-h-screen text-slate-100 flex flex-col font-sans select-none relative">
@@ -563,7 +528,7 @@ export default function GamePage() {
                 resources={resources}
                 locked={!canRaiseZombie}
                 lockProgress={{
-                  current: stats.total_corpses_processed,
+                  current: stats.totalCorpsesProcessed,
                   target: GAME_CONFIG.UNLOCK_ZOMBIE,
                   unit: 'corpses',
                 }}
@@ -593,7 +558,7 @@ export default function GamePage() {
                 resources={resources}
                 locked={!canRaiseGhost}
                 lockProgress={{
-                  current: stats.total_buildings_built,
+                  current: stats.totalBuildingsBuilt,
                   target: GAME_CONFIG.UNLOCK_GHOST,
                   unit: 'buildings',
                 }}
@@ -611,7 +576,7 @@ export default function GamePage() {
                 resources={resources}
                 locked={!canRaiseVampire}
                 lockProgress={{
-                  current: stats.total_buildings_built,
+                  current: stats.totalBuildingsBuilt,
                   target: GAME_CONFIG.UNLOCK_VAMPIRE,
                   unit: 'buildings',
                 }}
@@ -731,7 +696,7 @@ export default function GamePage() {
             ) : (
               <div className="flex flex-col gap-3">
                 {groupedBuildings.map(({ building, count, assignedCount }) => {
-                  const preferredUnit = BUILDING_STATS[building.type]?.preferred_unit;
+                  const preferredUnit = BUILDING_STATS[building.type]?.preferredUnit;
                   const idlePreferredCount = preferredUnit
                     ? idleCountsByType[preferredUnit]
                     : undefined;

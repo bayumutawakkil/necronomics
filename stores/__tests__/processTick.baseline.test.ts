@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGameStore } from '@/stores/useGameStore';
 import { useResearchStore } from '@/stores/useResearchStore';
 import { BUILDING_STATS, UNIT_STATS } from '@/lib/game/constants';
-import type { Building, Unit, UnitType } from '@/types/game';
+import type { Building, BuildingType, Unit, UnitType } from '@/types/game';
 
 function createUnit(id: string, type: UnitType, overrides: Partial<Unit> = {}): Unit {
   const stats = UNIT_STATS[type];
@@ -11,17 +11,17 @@ function createUnit(id: string, type: UnitType, overrides: Partial<Unit> = {}): 
     type,
     freshness: 100,
     efficiency: stats.efficiency,
-    decay_rate: stats.decay_rate,
-    insanity_risk: stats.insanity_risk,
-    created_at: 1000,
-    maintenance_cost: { ...stats.maintenance_cost },
+    decayRate: stats.decayRate,
+    insanityRisk: stats.insanityRisk,
+    createdAt: 1000,
+    maintenanceCost: { ...stats.maintenanceCost },
     ...overrides,
   };
 }
 
 function createBuilding(
   id: string,
-  type: keyof typeof BUILDING_STATS,
+  type: BuildingType,
   overrides: Partial<Building> = {},
 ): Building {
   const stats = BUILDING_STATS[type];
@@ -30,22 +30,21 @@ function createBuilding(
     type,
     level: 1,
     efficiency: 1.0,
-    production_rate: { ...stats.production_rate },
-    maintenance_cost: { ...stats.maintenance_cost },
-    is_active: true,
-    created_at: 1000,
-    assigned_units: [],
+    productionRate: { ...stats.productionRate },
+    maintenanceCost: { ...stats.maintenanceCost },
+    isActive: true,
+    createdAt: 1000,
+    assignedUnits: [],
     ...overrides,
   };
 }
 
-describe('useGameStore.processTick (Baseline Golden Tests)', () => {
+describe('useGameStore.processTick (Golden Parity)', () => {
   beforeEach(() => {
     useGameStore.getState().resetGame();
     useResearchStore.setState({
       completedResearches: [],
       currentResearch: null,
-      availableResearches: [],
     });
   });
 
@@ -54,7 +53,7 @@ describe('useGameStore.processTick (Baseline Golden Tests)', () => {
   });
 
   it('produces and consumes transactionally for active buildings', () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0.99); // No natural corpse spawn
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
     const store = useGameStore.getState();
     store.addResource('bone', 10);
     store.addBuilding(createBuilding('bm-1', 'bone_mill'));
@@ -64,22 +63,17 @@ describe('useGameStore.processTick (Baseline Golden Tests)', () => {
     useGameStore.getState().processTick();
     const after = useGameStore.getState();
 
-    // Bone Mill with 1 zombie (eff 0.6):
-    // output = 2.0 * (1.0 + 0.6) = 3.2 flesh
-    // input  = 2.0 * (1 + 0.6 * 0.5) = 2.6 bone
-    // unit upkeep = 0.08 bone
-    // total bone = 10 - 2.6 - 0.08 = 7.32
     expect(after.resources.flesh).toBeCloseTo(3.2, 10);
     expect(after.resources.bone).toBeCloseTo(7.32, 10);
     expect(after.tick).toBe(1);
-    expect(after.stats.uptime_seconds).toBe(1);
+    expect(after.stats.uptimeSeconds).toBe(1);
     expect(after.units[0].freshness).toBeCloseTo(99.95, 10);
   });
 
   it('halts building production without consuming partial inputs when starved', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.99);
     const store = useGameStore.getState();
-    store.addResource('bone', 1.0); // Bone Mill requires 2.0 bone
+    store.addResource('bone', 1.0);
     store.addBuilding(createBuilding('bm-1', 'bone_mill'));
 
     useGameStore.getState().processTick();
@@ -93,7 +87,7 @@ describe('useGameStore.processTick (Baseline Golden Tests)', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.99);
     const store = useGameStore.getState();
     store.addResource('bone', 10);
-    store.addBuilding(createBuilding('bm-1', 'bone_mill', { is_active: false }));
+    store.addBuilding(createBuilding('bm-1', 'bone_mill', { isActive: false }));
 
     useGameStore.getState().processTick();
     const after = useGameStore.getState();
@@ -113,13 +107,12 @@ describe('useGameStore.processTick (Baseline Golden Tests)', () => {
     useGameStore.getState().processTick();
     const after = useGameStore.getState();
 
-    // z-dying hits 0 freshness and dies -> +2 bone, +3 flesh; then v-immortal deducts 0.15 bone upkeep
     expect(after.resources.bone).toBeCloseTo(1.85, 10);
     expect(after.resources.flesh).toBe(3);
     expect(after.units.map((u) => u.id)).toEqual(['v-immortal']);
     expect(after.unitCurrentCounts.zombie).toBe(0);
     expect(after.unitCurrentCounts.vampire).toBe(1);
-    expect(after.buildings[0].assigned_units).toEqual([]);
+    expect(after.buildings[0].assignedUnits).toEqual([]);
   });
 
   it('spawns 1 natural corpse when Math.random() < 0.01', () => {
@@ -136,7 +129,7 @@ describe('useGameStore.processTick (Baseline Golden Tests)', () => {
     useGameStore.setState((s) => ({
       ...s,
       tick: 59,
-      stats: { ...s.stats, total_corpses_processed: 1000 },
+      stats: { ...s.stats, totalCorpsesProcessed: 1000 },
     }));
 
     useGameStore.getState().processTick();
@@ -151,7 +144,6 @@ describe('useGameStore.processTick (Baseline Golden Tests)', () => {
     useResearchStore.setState({
       completedResearches: ['basic_necromancy', 'efficient_harvesting'],
       currentResearch: null,
-      availableResearches: [],
     });
 
     const store = useGameStore.getState();
@@ -169,15 +161,6 @@ describe('useGameStore.processTick (Baseline Golden Tests)', () => {
 
     const final = useGameStore.getState();
     expect(final.tick).toBe(10);
-    // Per tick:
-    // Morgue (with basic_necromancy -> skeleton eff 1.0, efficient_harvesting -> 1.5*1.5 = 2.25):
-    //   output = 2.25 * (1.0 + 1.0) = +4.5 bone
-    //   input  = 0.2 * (1 + 1.0 * 0.5) = -0.3 bone
-    // Bone Mill (1 zombie eff 0.6):
-    //   output = 2.0 * (1.0 + 0.6) = +3.2 flesh
-    //   input  = 2.0 * (1 + 0.6 * 0.5) = -2.6 bone
-    // Unit upkeep: -0.08 - 0.08 = -0.16 bone
-    // Net per tick: +1.44 bone, +3.2 flesh
     expect(final.resources.bone).toBeCloseTo(20 + 1.44 * 10, 8);
     expect(final.resources.flesh).toBeCloseTo(3.2 * 10, 8);
     expect(final.units.find((u) => u.id === 'skel-1')?.freshness).toBeCloseTo(100 - 0.02 * 10, 8);

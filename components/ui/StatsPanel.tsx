@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Building, Unit, Resources } from '@/types/game';
+import { Building, Unit, Resources, GameStats } from '@/types/game';
 import {
   calculateResourceFlowBreakdown,
   calculateUnitEfficiencyBonus,
@@ -18,12 +18,7 @@ import {
 import { InfoHint } from '@/components/ui/Tooltip';
 
 interface StatsPanelProps {
-  stats: {
-    total_corpses_processed: number;
-    total_undead_created: number;
-    total_buildings_built: number;
-    uptime_seconds: number;
-  };
+  stats: GameStats;
   tick: number;
   buildings?: Building[];
   units?: Unit[];
@@ -55,7 +50,7 @@ export function StatsPanel({ stats, tick, buildings = [], units = [] }: StatsPan
   };
 
   const totalUndead = units.length;
-  const assignedUndead = units.filter((u) => u.assigned_to).length;
+  const assignedUndead = units.filter((u) => u.assignedTo).length;
   const idleUndead = totalUndead - assignedUndead;
 
   const avgFreshness =
@@ -109,7 +104,7 @@ export function StatsPanel({ stats, tick, buildings = [], units = [] }: StatsPan
         </div>
 
         <span className="text-[11px] font-mono tabular-nums text-slate-400 hidden sm:inline">
-          Total Created: {stats.total_undead_created.toLocaleString()} undead · {stats.total_buildings_built.toLocaleString()} structures
+          Total Created: {stats.totalUndeadCreated.toLocaleString()} undead · {stats.totalBuildingsBuilt.toLocaleString()} structures
         </span>
       </div>
 
@@ -132,7 +127,7 @@ export function StatsPanel({ stats, tick, buildings = [], units = [] }: StatsPan
                 <span className="text-slate-300 flex items-center gap-1.5">
                   <HourglassIcon size={14} /> Uptime
                 </span>
-                <span className="text-bone font-bold">{formatTime(stats.uptime_seconds)}</span>
+                <span className="text-bone font-bold">{formatTime(stats.uptimeSeconds)}</span>
               </div>
               <div className="flex items-center justify-between p-2.5 bg-[#090710]/85 border border-slate-800/80 rounded-lg">
                 <span className="text-slate-300 flex items-center gap-1.5">
@@ -143,7 +138,7 @@ export function StatsPanel({ stats, tick, buildings = [], units = [] }: StatsPan
                   />
                 </span>
                 <span className="text-bone font-bold">
-                  {stats.total_corpses_processed.toLocaleString()}
+                  {stats.totalCorpsesProcessed.toLocaleString()}
                 </span>
               </div>
             </div>

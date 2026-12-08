@@ -65,7 +65,7 @@ export function GameHeader({ subtitle = 'The Dead Economy' }: GameHeaderProps) {
   const resourceRates = useGameStore((s) => s.resourceRates);
   const stats = useGameStore((s) => s.stats);
   const gamePhase = useGameStore((s) => s.gamePhase);
-  const saveId = useGameStore((s) => s.save_id);
+  const saveId = useGameStore((s) => s.saveId);
   const lastSaved = useGameStore((s) => s.lastSaved);
   const completedResearches = useResearchStore((s) => s.completedResearches);
   const currentResearch = useResearchStore((s) => s.currentResearch);
@@ -150,7 +150,7 @@ export function GameHeader({ subtitle = 'The Dead Economy' }: GameHeaderProps) {
   // TODO(security): Migrate anonymous Save ID sharing to authenticated Supabase Auth HttpOnly cookie sessions with Row-Level Security.
   const handleCloudSave = useCallback(
     async (showNotification = true) => {
-      let activeSaveId = useGameStore.getState().save_id;
+      let activeSaveId = useGameStore.getState().saveId;
       if (!activeSaveId) {
         activeSaveId = uuidv4();
         useGameStore.getState().setSaveId(activeSaveId, '');
@@ -272,13 +272,13 @@ export function GameHeader({ subtitle = 'The Dead Economy' }: GameHeaderProps) {
       if (!prereqsMet) return false;
       if (
         research.requiredCorpsesProcessed &&
-        stats.total_corpses_processed < research.requiredCorpsesProcessed
+        stats.totalCorpsesProcessed < research.requiredCorpsesProcessed
       ) {
         return false;
       }
       if (
         research.requiredBuildingsBuilt &&
-        stats.total_buildings_built < research.requiredBuildingsBuilt
+        stats.totalBuildingsBuilt < research.requiredBuildingsBuilt
       ) {
         return false;
       }
@@ -287,8 +287,8 @@ export function GameHeader({ subtitle = 'The Dead Economy' }: GameHeaderProps) {
       );
     }).length;
   }, [
-    stats.total_corpses_processed,
-    stats.total_buildings_built,
+    stats.totalCorpsesProcessed,
+    stats.totalBuildingsBuilt,
     resources,
     completedResearches,
   ]);
@@ -331,7 +331,7 @@ export function GameHeader({ subtitle = 'The Dead Economy' }: GameHeaderProps) {
                       <p className="text-slate-300">
                         Corpses processed:{' '}
                         <span className="font-mono tabular-nums text-violet-300">
-                          {stats.total_corpses_processed.toLocaleString()}
+                          {stats.totalCorpsesProcessed.toLocaleString()}
                         </span>
                         {phaseInfo.nextAt !== null
                           ? ` / ${phaseInfo.nextAt.toLocaleString()} for next age`
